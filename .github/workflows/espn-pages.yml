@@ -1,0 +1,53 @@
+name: Sync ESPN and publish playoff machine
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - scripts/sync_espn.py
+      - .github/workflows/espn-pages.yml
+  schedule:
+    # Frequent during typical Thursday/Sunday/Monday NFL game windows (UTC).
+    - cron: '3,8,13,18,23,28,33,38,43,48,53,58 17-23 * * 0'
+    - cron: '3,8,13,18,23,28,33,38,43,48,53,58 0-4 * * 1,2,5'
+    - cron: '17 */2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: espn-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare public site
+        run: |
+          mkdir -p public
+          cp index.html public/index.html
+      - name: Fetch and sanitize ESPN scores
+        env:
+          ESPN_S2: ${{ secrets.ESPN_S2 }}
+          SWID: ${{ secrets.SWID }}
+        run: python3 scripts/sync_espn.py
+      - name: Upload only public website files
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
