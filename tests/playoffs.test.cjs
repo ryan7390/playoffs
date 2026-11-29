@@ -239,3 +239,12 @@ test('this-week lines are sufficient with ties allowed and as short as possible'
   }
   assert.ok(checked > 0);
 });
+
+test('a summary run for the live line counts the same outcomes as a full run', () => {
+  const live = "({teams:T,games:G,picks:G.map((g,i)=>i===7?1:-1),scores:G.map((g,i)=>i===7?[75.5,101.25]:null),mode:'exact',team:7})";
+  const full = call(`calculate(${live})`);
+  const summary = call(`calculate(Object.assign(${live},{summary:true}))`);
+  for (const key of ['play','playMax','bye','byeMax','seed','seedMax','count']) assert.deepEqual(summary[key], full[key], key);
+  assert.deepEqual(summary.routes, []);
+  assert.equal(summary.week, null);
+});

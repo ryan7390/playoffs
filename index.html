@@ -542,6 +542,10 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .score-model {display:block;margin-top:14px}
 .score-model,.score-facts dt,.next-out small,.seed-lanes small,.game-tag,.next-week {font:700 11px var(--mono);letter-spacing:.035em;text-transform:uppercase}
 .score-detail {margin-top:5px;font-size:12px;color:var(--mut)}
+.score-live {margin:9px 0 0;padding:6px 9px;border:1px solid #2f6b5c;border-radius:7px;background:#10302a;color:#d8fff0;font-size:13px}
+.score-live b {font:850 18px var(--number);color:var(--score);font-variant-numeric:tabular-nums}
+.score-live-pf {display:block;margin-top:2px;color:var(--mut);font-size:12px}
+.score-live-pf:empty {display:none}
 .display-number {font:900 clamp(56px,12vw,107px)/.93 var(--number);letter-spacing:-.035em;color:var(--score);
   font-variant-numeric:tabular-nums;margin:7px 0 9px;white-space:nowrap}
 .display-number span {font-size:.51em;margin-left:.1em;vertical-align:.14em}
@@ -762,6 +766,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
         <div id="score-number" class="display-number"><b>—</b><span hidden>%</span></div>
         <div id="score-track" class="prob-track" aria-hidden="true"><i style="width:0"></i><b style="width:0"></b></div>
         <div id="score-detail" class="score-detail" hidden></div>
+        <p id="score-live" class="score-live" hidden>If live scores hold: <b></b><span class="score-live-pf"></span></p>
         <dl class="score-facts">
           <div><dt>Bye</dt><dd id="score-bye">—</dd></div>
           <div><dt>Now</dt><dd id="score-now">—</dd></div>
@@ -1110,7 +1115,7 @@ function calculate(input) {
   const baselinePF = teams.map(t => cents(t.pf));
   const ownGames = games.map(({a,b}, i) => a === team || b === team ? i : -1).filter(i => i >= 0);
   const locked = mode === 'sim' ? models.map((model,i) => picks[i] < 0 || scores[i] ? null : lockModel(model, picks[i])) : [];
-  const statuses = teams.map((_, i) => recordStatus(teams, games, picks, i));
+  const statuses = input.summary ? [] : teams.map((_, i) => recordStatus(teams, games, picks, i));
   for (let k = 0; k < count; k++) {
     const wins = baselineWins.slice(), pf = baselinePF.slice(), outcomes = picks.slice();
     if (mode === 'exact') free.forEach((i,j) => { outcomes[i] = (k >> j) & 1; });
@@ -1276,7 +1281,7 @@ const text = i => esc(teamName(i));
 const initialState = () => ({team:7, mode:'exact', p:G.map(() => -1), sc:G.map(() => null),
   ratings:baseRatings.slice(), sd:24, runs:10000});
 let S = initialState(), feed = null, official = G.map(() => null);
-let result, worker, version = 0, show = false;
+let result, liveResult = null, worker, version = 0, show = false;
 let pendingPickBaseline, shownTeam, shownMode, pathUndo, pathNote, pathJump = false;
 let scenarioOrigin = null, actualUndo = null, actualUndoTimer = 0;
 const updated = () => feed ? Date.parse(feed.updatedAt) : 0;
@@ -1325,17 +1330,40 @@ function makeWorker() {
     `const winner = ${winner}, cents = ${cents}, counts = ${counts};`,
     probabilityBounds, addOutcome, recordWitness, recordStatus, qualificationRoutes, weekLines, normalLogTail, lockModel,
     sampler, sampleScore, calculate,
-    `self.onmessage = ({data:{id,input}}) => {
-      try { self.postMessage({id, result:calculate(input)}); }
-      catch (error) { self.postMessage({id, error:error.message}); }
+    `self.onmessage = ({data:{id,input,live}}) => {
+      try { self.postMessage({id, live, result:calculate(input)}); }
+      catch (error) { self.postMessage({id, live, error:error.message}); }
     };`
   ].join('\n');
   const url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
   try { return new Worker(url); } finally { URL.revokeObjectURL(url); }
 }
 
+// Actual results plus current leaders, the rule the live cut line uses. Null when it would not apply.
+function liveModelInput() {
+  if (S.mode !== 'exact' || hasScenarioPicks() || !feed) return null;
+  const scores = G.map((g,i) => {
+    if (official[i]) return official[i];
+    const pair = feed.currentWeek === g.w ? feed.games[i].scores : null;
+    return pair?.every(Number.isFinite) && pair.some(v => v !== 0) ? pair : null;
+  });
+  if (!scores.some((score,i) => score && !official[i])) return null;
+  return {teams:T, games:G, mode:'exact', team:S.team, runs:S.runs, summary:true,
+    picks:scores.map(score => score ? winner(...score) : -1), scores, models:G.map(() => null)};
+}
+
+function renderLiveLine() {
+  const line = $('score-live');
+  line.hidden = !liveResult || S.mode !== 'exact' || hasScenarioPicks();
+  if (line.hidden) return;
+  const r = liveResult, team = S.team;
+  line.querySelector('b').textContent = percent(r.play[team], r.playMax[team], r.count);
+}
+
 function refresh({pickBaseline = null, previousCut = null} = {}) {
-  const input = inputForModel(), id = ++version;
+  const input = inputForModel(), liveInput = liveModelInput(), id = ++version;
+  liveResult = null;
+  renderLiveLine();
   pendingPickBaseline = pickBaseline;
   result = null;
   if (shownTeam !== S.team || shownMode !== S.mode) renderScoreboard();
@@ -1359,8 +1387,13 @@ function refresh({pickBaseline = null, previousCut = null} = {}) {
   renderScenarioBar();
   persist();
 
-  function finish({id, result:next, error}) {
+  function finish({id, result:next, error, live}) {
     if (id !== version) return;
+    if (live) {
+      liveResult = error ? null : next;
+      renderLiveLine();
+      return;
+    }
     $('kpis').setAttribute('aria-busy', 'false');
     $('qualification-body').setAttribute('aria-busy', 'false');
     pendingPickBaseline = null;
@@ -1384,6 +1417,10 @@ function refresh({pickBaseline = null, previousCut = null} = {}) {
       if (id !== version) return;
       try { finish({id, result:calculate(input)}); }
       catch (error) { finish({id, error:error.message}); }
+      if (liveInput) {
+        try { finish({id, live:true, result:calculate(liveInput)}); }
+        catch { /* The live line stays hidden. */ }
+      }
     }, 0);
   }
   worker?.terminate();
@@ -1392,6 +1429,7 @@ function refresh({pickBaseline = null, previousCut = null} = {}) {
     active.onmessage = e => finish(e.data);
     active.onerror = e => { e.preventDefault(); active.terminate(); fallback(); };
     active.postMessage({id,input});
+    if (liveInput) active.postMessage({id, input:liveInput, live:true});
   } catch { fallback(); }
 }
 

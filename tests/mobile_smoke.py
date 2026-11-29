@@ -242,6 +242,8 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#info0")).to_contain_text("ESPN final")
     expect(page.locator("#syncstamp")).to_have_attribute("data-state", "live")
     expect(page.locator("#syncstamp")).to_contain_text("Live · ")
+    expect(page.locator("#score-live")).to_be_visible()
+    expect(page.locator("#score-live")).to_contain_text("If live scores hold: ")
     expect(page.locator("#a1")).to_be_focused()
     expect(page.locator("#a1")).to_have_value("88.25")
     expect(page.locator('[data-cut="live"]')).to_have_attribute("aria-pressed", "true")
@@ -256,6 +258,7 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#cut-content .is-selected")).to_contain_text("Last in · 5–7")
     page.locator('#game7 [data-p="7,0"]').tap()
     expect(page.locator('#game7 [data-p="7,0"]')).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#score-live")).to_be_hidden()
     expect(page.locator("#cut-content .is-selected")).to_contain_text("Last in · 5–7")
     if artifacts:
         page.locator("#playoff-cut").screenshot(path=artifacts / "cutline-live-360.png")
