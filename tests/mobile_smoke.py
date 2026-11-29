@@ -36,6 +36,9 @@ def smoke(browser, site, artifacts=None):
     page.goto(site)
     expect(page.locator(".display-number")).to_have_text("23.2%")
     expect(page.locator("#live")).to_contain_text("feed unavailable")
+    expect(page.locator("#syncstamp")).to_have_text("ESPN offline")
+    expect(page.locator("#syncstamp")).to_have_attribute("data-state", "offline")
+    assert page.evaluate("document.getElementById('info3').textContent") == ""
     assert page.evaluate("window.workersStarted") >= 1
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
     assert page.evaluate("""async () =>
@@ -52,6 +55,7 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#rooting > .root-grid > .root-card")).to_have_count(3)
     expect(page.locator("#qualification-body")).to_contain_text("one set of results that guarantees a spot")
     expect(page.locator("#cut-source")).to_contain_text("Week 11 baseline")
+    expect(page.locator("#cut-source")).to_contain_text("Live scores unavailable")
     expect(page.locator('[data-cut="live"]')).to_be_disabled()
     if artifacts:
         page.screenshot(path=artifacts / "playoffs-mobile.png")
@@ -199,6 +203,8 @@ def smoke(browser, site, artifacts=None):
     feed["games"][7].update(scores=[75, 125])
     page.evaluate("syncFeed()")
     expect(page.locator("#info0")).to_contain_text("ESPN final")
+    expect(page.locator("#syncstamp")).to_have_attribute("data-state", "live")
+    expect(page.locator("#syncstamp")).to_contain_text("Live · ")
     expect(page.locator("#a1")).to_be_focused()
     expect(page.locator("#a1")).to_have_value("88.25")
     expect(page.locator('[data-cut="live"]')).to_have_attribute("aria-pressed", "true")
@@ -243,6 +249,22 @@ def smoke(browser, site, artifacts=None):
     feed = previous
     page.evaluate("syncFeed()")
     expect(pick).to_be_enabled()
+
+    # A failed refresh keeps the last update and marks it delayed everywhere.
+    feed = None
+    page.evaluate("syncFeed()")
+    expect(page.locator("#syncstamp")).to_have_attribute("data-state", "delayed")
+    expect(page.locator("#syncstamp")).to_contain_text("Delayed · ")
+    expect(page.locator("#cut-source")).to_contain_text("ESPN delayed · as of")
+    expect(page.locator("#score-source")).to_contain_text("ESPN as of")
+    page.evaluate("window.canvasText = []")
+    page.locator("#shareGraphic").tap()
+    expect(page.locator("#downloadGraphic")).to_be_visible()
+    assert page.evaluate("window.canvasText.some(t => t.includes('ESPN delayed · last update'))")
+    page.get_by_role("button", name="Close", exact=True).tap()
+    feed = previous
+    page.evaluate("syncFeed()")
+    expect(page.locator("#syncstamp")).to_have_attribute("data-state", "current")
 
     page.locator("#sim").tap()
     expect(page.locator("#modelnote")).to_contain_text("simulations", timeout=20000)

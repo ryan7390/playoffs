@@ -507,7 +507,16 @@ textarea {width:100%;min-height:100px;background:#111c29;color:var(--txt);border
 header {background:linear-gradient(105deg,#111d2a 20%,#172f33 100%);padding:14px 0}
 .masthead {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .masthead h1 {font:900 clamp(29px,5vw,42px)/1 var(--number);margin:2px 0;letter-spacing:-.025em}
-.masthead .tag {text-align:right;color:var(--txt)}
+/* One feed state: checking, live, current, delayed or offline. */
+.feed-pill {display:inline-flex;align-items:center;gap:6px;flex:none;border:1px solid #3a4a5c;border-radius:99px;padding:5px 10px;
+  background:#17212d;color:var(--mut);font:700 12px/1.2 var(--mono);white-space:nowrap}
+.feed-pill::before {content:'';width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.feed-pill[data-state=checking]::before {background:transparent;border:1.5px solid currentColor}
+.feed-pill[data-state=live] {color:var(--score);border-color:#2f6b5c;background:#10302a}
+.feed-pill[data-state=current] {color:var(--txt);border-color:#2f6b5c}
+.feed-pill[data-state=current]::before {background:var(--green)}
+.feed-pill[data-state=delayed] {color:var(--amber);border-color:#6b5a2f;background:#2b2614}
+.data-label.is-delayed {color:var(--amber);border-color:#6b5a2f}
 .toolbar {gap:8px}
 .team-controls,.share-actions {display:flex;align-items:center;gap:8px}
 .team-controls label {flex:none}
@@ -611,7 +620,6 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 @media(max-width:760px) {
   .dashboard-grid,.content-layout {grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:12px}
   .masthead {align-items:flex-start}
-  .masthead .tag {max-width:128px}
   .pick-toolbar {gap:6px}
   .pick-toolbar button {font-size:12px;min-height:44px}
   .toolbar select {font-size:16px;max-width:min(100%,230px)}
@@ -678,7 +686,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   main.wrap {padding-bottom:var(--bottom-nav-space)}
   header {padding:9px 0}
   .masthead .eyebrow {font-size:10px;letter-spacing:.14em}
-  .masthead .tag {padding:3px 5px}
+  .feed-pill {padding:4px 8px;font-size:11px}
   .dashboard-grid {margin-bottom:12px}
   .dashboard-toolbar {row-gap:5px}
   .dashboard-toolbar label {font-size:12px}
@@ -711,7 +719,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 @media print {.scenario-bar {position:static;box-shadow:none}.scenario-actions {display:none}}
 </style></head><body>
 <header><div class="wrap masthead"><div><div class="eyebrow">SWAD League</div>
-<h1>Playoff Machine<span class="green">.</span></h1></div><span class="tag" id="syncstamp">Checking ESPN…</span></div></header>
+<h1>Playoff Machine<span class="green">.</span></h1></div><span class="feed-pill" id="syncstamp" data-state="checking">Checking ESPN…</span></div></header>
 <main class="wrap">
   <nav class="section-nav" aria-label="Jump to playoff section">
     <button type="button" data-jump="team-outlook" aria-current="location">Outlook</button>
@@ -1394,7 +1402,7 @@ function updateGames() {
     const pickLabel = !score && pick >= 0 ? 'Your pick · ' + (pick === 2 ? 'Tie' : teamName(pick === 0 ? a : b)) : '';
     const liveLabel = live ? `ESPN live · ${live.scores.map(v => v == null ? '—' : fmt(v)).join(' – ')}` +
         (live.projected.some(v => v != null) ? ` · Projected ${live.projected.map(v => v == null ? '—' : fmt(v)).join(' – ')}` : '')
-      : !feed && i === 3 ? 'Nov 28 snapshot · 45.0 – 59.7 (not final)' : '';
+      : '';
     $('info'+i).textContent = score ? `${final ? 'ESPN final' : 'Your score'} · ${score.map(fmt).join(' – ')}`
       : [liveLabel,pickLabel].filter(Boolean).join(' | ');
     const editor = game.querySelector('details');
@@ -1496,7 +1504,7 @@ function watchGames() {
 }
 
 const routeLabels = {record:'In on record', help:'Can get in with help', pf:'Points-for needed'};
-let displayedPath, displayedTeam, cutPreference, cutFeedOffline = false;
+let displayedPath, displayedTeam, cutPreference, feedProblem = false, feedChecked = false;
 
 function gameOutcome([i,pick], own) {
   const {a,b,w} = G[i];
@@ -1566,8 +1574,7 @@ function cutView() {
   const live = cutPreference !== 'official' && liveSnapshot.liveCount > 0;
   const table = live ? liveSnapshot.standings : cutLineSnapshot(T,G,official,feed,false).standings;
   const finals = official.filter(Boolean).length;
-  const stale = Boolean(feed) && (cutFeedOffline || Date.now() - updated() > 90*60000);
-  return {table, ...cutLineData(table,S.team), team:S.team, live, stale, liveCount:liveSnapshot.liveCount, finals,
+  return {table, ...cutLineData(table,S.team), team:S.team, live, liveCount:liveSnapshot.liveCount, finals,
     week:feed?.currentWeek, updatedAt:feed?.updatedAt};
 }
 
@@ -1601,15 +1608,17 @@ function cutGapText(view) {
 }
 
 function renderCutLine(previous) {
-  const view = cutView(), {table,rows,position,live,liveCount,stale} = view;
+  const view = cutView(), {table,rows,position,live,liveCount} = view;
   const liveButton = document.querySelector('[data-cut="live"]');
   liveButton.disabled = !liveCount;
   liveButton.setAttribute('aria-pressed', live);
   document.querySelector('[data-cut="official"]').setAttribute('aria-pressed', !live);
-  const status = stale ? ' · ESPN feed may be stale' : '';
-  const missing = !liveCount && view.finals < G.length ? ' · No live scores available' : '';
-  const age = view.updatedAt ? ' · '+new Date(view.updatedAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) : '';
-  $('cut-source').textContent = cutCaption(view)+status+missing+age;
+  const state = feedState();
+  const feedNote = state.kind === 'offline' ? ' · Live scores unavailable'
+    : state.kind === 'checking' ? ' · Checking ESPN…'
+    : state.kind === 'delayed' ? ` · ESPN delayed · as of ${state.time}`
+    : (!liveCount && view.finals < G.length ? ' · No games in progress' : '') + ` · ${state.time}`;
+  $('cut-source').textContent = cutCaption(view) + feedNote;
   const boundary = rows.find(i => position[i] !== 'in');
   const crossings = previous?.live === live ? rows.filter(i =>
     (previous.position[i] === 'out' && position[i] === 'in') ||
@@ -1645,9 +1654,10 @@ function scoreBounds(r) {
 }
 
 function renderScoreSource() {
-  const input = $('score-source');
-  input.textContent = 'Inputs: ' + scoreInputLabel();
+  const input = $('score-source'), state = feedState(), delayed = state.kind === 'delayed';
+  input.textContent = 'Inputs: ' + scoreInputLabel() + (delayed ? ` · ESPN as of ${state.time}` : '');
   input.classList.toggle('is-scenario', hasScenarioPicks());
+  input.classList.toggle('is-delayed', delayed);
 }
 
 function renderScoreboard(change) {
@@ -1946,7 +1956,7 @@ function drawGraphic(canvas, kind, snapshot) {
     const selectedLine = `${teamName(m)} · ${seedLabel(cut.table,m)} in this snapshot` +
       (extra > 0 ? ` · ${extra} more ${extra === 1 ? 'team' : 'teams'} in the full cut line` : '');
     label(selectedLine,57,596,23,muted,700,mono);
-    label(cut.stale ? `Last available snapshot · ${source}` : source,57,634,20,muted,650,mono);
+    label(source,57,634,20,muted,650,mono);
     return;
   }
 
@@ -2066,9 +2076,7 @@ async function showGraphic(kind) {
 
 function openGraphic(kind) {
   if (!result && kind !== 'bubble') return;
-  const source = feed ? `ESPN feed · ${new Date(feed.updatedAt).toLocaleString(undefined,{
-    month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'
-  })} CT` : 'Week 11 baseline';
+  const source = feedSource();
   const selected = G.flatMap(({w,a,b},i) => {
     const {pick} = effectiveGame(i);
     if (pick < 0 || (a !== S.team && b !== S.team)) return [];
@@ -2123,17 +2131,41 @@ function normalizeFeed(data) {
   return {currentWeek:data.currentWeek, updatedAt:data.updatedAt, games};
 }
 
+// One answer to "how fresh is ESPN data?" for the header pill, cut line, scoreboard and share cards.
+function feedState() {
+  if (!feed) return feedChecked ? {kind:'offline', pill:'ESPN offline', time:''} : {kind:'checking', pill:'Checking ESPN…', time:''};
+  const time = new Date(updated()).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+  if (feedProblem || Date.now() - updated() > 90*60000) return {kind:'delayed', pill:`Delayed · ${time}`, time};
+  const live = cutLineSnapshot(T,G,official,feed,true).liveCount > 0;
+  return {kind:live ? 'live' : 'current', pill:`${live ? 'Live' : 'ESPN'} · ${time}`, time};
+}
+
+function feedSource() {
+  const state = feedState();
+  if (!feed) return state.kind === 'offline' ? 'ESPN unavailable' : 'ESPN not loaded yet';
+  const when = new Date(feed.updatedAt).toLocaleString(undefined,{
+    month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'}) + ' CT';
+  return state.kind === 'delayed' ? `ESPN delayed · last update ${when}` : `ESPN · ${when}`;
+}
+
+function renderFeedPill() {
+  const state = feedState(), stamp = $('syncstamp');
+  stamp.dataset.state = state.kind;
+  stamp.textContent = state.pill;
+  stamp.title = feed ? 'Last ESPN update: ' + new Date(updated()).toLocaleString()
+    : state.kind === 'offline' ? 'ESPN feed unavailable. Using the Week 11 baseline.' : '';
+}
+
 function showFeed(problem) {
-  cutFeedOffline = problem;
+  feedProblem = problem;
+  feedChecked = true;
+  renderFeedPill();
+  renderScoreSource();
   if (!feed) {
-    $('syncstamp').textContent = 'ESPN feed unavailable';
     $('live').textContent = 'ESPN feed unavailable · using the Week 11 baseline and your picks.';
     return;
   }
   const stale = Date.now() - updated() > 90*60000;
-  const stamp = $('syncstamp'), time = new Date(updated());
-  stamp.title = 'Last ESPN update: ' + time.toLocaleString();
-  stamp.textContent = (stale || problem ? 'Feed delayed · ' : 'ESPN · ') + time.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
   const incomplete = feed.games.some(g => g.week === feed.currentWeek && g.projected.some(v => v == null));
   $('live').textContent = [problem ? 'Refresh unavailable. Showing the last ESPN update.' : '',
     stale ? 'ESPN feed is over 90 minutes old.' : '',
