@@ -28,9 +28,28 @@ def league():
                 cached = json.dumps(result, separators=(",", ":"), allow_nan=False).encode()
                 checked = time.monotonic()
                 print("ESPN synchronization succeeded", flush=True)
-            except Exception:
-                # Do not log raw responses, headers, cookies or exception messages.
-                print("ESPN synchronization failed; retaining cached data if present", flush=True)
+            except Exception as exc:
+                # Only log known, developer-defined error messages, never raw payloads or credentials.
+                known = {
+                    "Missing ESPN_S2 or SWID repository secret.": "ESPN secrets missing from runtime environment",
+                    "Cookie format invalid. Enter values only.": "Invalid cookie formatting",
+                    "ESPN request failed or returned invalid JSON.": "ESPN network or JSON response failure",
+                    "Unexpected league or season response.": "Unexpected league or season response",
+                    "ESPN matchup period is missing or predates Week 12.": "Unexpected matchup period",
+                    "League rules differ from calculator assumptions.": "League rule validation failed",
+                    "Schedule differs from the original export.": "Schedule validation failed",
+                    "Past matchup has no official result yet; retaining previous feed.": "Past matchup result not finalized",
+                    "Completed matchup has invalid scores.": "Final score validation failed",
+                    "Official winner differs from score comparison; manual review required.": "Winner validation failed",
+                    "ESPN did not return all expected matchups.": "Incomplete ESPN schedule",
+                }
+                message = str(exc) if type(exc) is RuntimeError else ""
+                reason = known.get(message, "Unexpected sync failure")
+                for status in (301,302,307,308,400,401,403,404,429,500,502,503,504):
+                    if message == f"ESPN returned HTTP {status}; check secrets and league access.":
+                        reason = f"ESPN HTTP {status}"
+                        break
+                print(f"ESPN synchronization failed: {reason}; retaining cached data if present", flush=True)
         return cached
 
 class Handler(BaseHTTPRequestHandler):
