@@ -27,6 +27,13 @@ def number(value):
         return round(value,2)
     return None
 
+def live_value(side, live_key, fallback_key, projection=False):
+    for key in (live_key, fallback_key):
+        value = number(side.get(key))
+        if value is not None and (not projection or 0 <= value <= 500):
+            return value
+    return None
+
 def fetch():
     s2 = os.environ.get("ESPN_S2","").strip()
     swid = os.environ.get("SWID","").strip()
@@ -73,7 +80,9 @@ def sanitize(data):
         def score(side):
             if week>current:
                 return None
-            return number(side.get("totalPoints") if final else side.get("totalPointsLive",side.get("totalPoints")))
+            if final:
+                return number(side.get("totalPoints"))
+            return live_value(side, "totalPointsLive", "totalPoints")
         scores=[score(home),score(away)]
         if final:
             if any(v is None or v<0 or v>500 for v in scores):
@@ -81,8 +90,11 @@ def sanitize(data):
             winner="HOME" if scores[0]>scores[1] else "AWAY" if scores[1]>scores[0] else "TIE"
             if winner!=game.get("winner"):
                 raise RuntimeError("Official winner differs from score comparison; manual review required.")
-        projected=[number(side.get("totalProjectedPointsLive",side.get("totalProjectedPoints"))) if week==current else None for side in (home,away)]
-        projected=[v if v is not None and 0<v<=500 else None for v in projected]
+        projected=[
+            live_value(side, "totalProjectedPointsLive", "totalProjectedPoints", projection=True)
+            if week == current else None
+            for side in (home, away)
+        ]
         games.append({"week":week,"homeId":pair[0],"awayId":pair[1],"final":final,"scores":scores,"projected":projected})
     for week,pairs in EXPECTED.items():
         actual=[(g["homeId"],g["awayId"]) for g in games if g["week"]==week]

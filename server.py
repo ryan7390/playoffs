@@ -19,7 +19,14 @@ attempted = float("-inf")
 
 def league():
     global cached, checked, attempted
-    with lock:
+    if not lock.acquire(blocking=False):
+        previous = cached
+        if previous is not None:
+            return previous
+        # On first load, wait for the instance's initial fetch to finish.
+        with lock:
+            return cached
+    try:
         now = time.monotonic()
         if now - checked >= TTL and now - attempted >= RETRY:
             attempted = now
@@ -51,6 +58,8 @@ def league():
                         break
                 print(f"ESPN synchronization failed: {reason}; retaining cached data if present", flush=True)
         return cached
+    finally:
+        lock.release()
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
