@@ -248,3 +248,16 @@ test('a summary run for the live line counts the same outcomes as a full run', (
   assert.deepEqual(summary.routes, []);
   assert.equal(summary.week, null);
 });
+
+test('per-team impact counts agree with the selected team and seat six teams', () => {
+  const result = call(`calculate(${normalInput})`);
+  for (const i of result.free) {
+    for (const side of [0, 1]) {
+      const counts = result.teamImpact[i][side], [total, lo, hi] = result.impact[i][side];
+      assert.deepEqual(counts[7], [lo, hi]);
+      const sure = counts.reduce((sum, [inPlay]) => sum + inPlay, 0);
+      const possible = counts.reduce((sum, [, maybe]) => sum + maybe, 0);
+      assert.ok(sure <= 6 * total && 6 * total <= possible, `game ${i} side ${side}`);
+    }
+  }
+});

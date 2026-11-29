@@ -877,6 +877,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
     <button type="button" data-format="bubble" aria-pressed="false">Bubble race</button>
     <button type="button" data-format="bracket" aria-pressed="false">Bracket</button>
     <button type="button" data-format="rooting" aria-pressed="false">Rooting guide</button>
+    <button type="button" data-format="stakes" aria-pressed="false">Stakes</button>
   </div>
   <p id="graphicDescription" class="graphic-description muted" aria-live="polite"></p>
   <canvas id="graphic" width="1200" height="675" aria-label="Playoff outlook image preview"></canvas>
@@ -1111,6 +1112,10 @@ function calculate(input) {
   const by = Array.from({length:29}, () => [0, 0, 0]);
   const paths = Array.from({length:27}, () => [0, 0, 0, 0]);
   const impact = games.map(() => [[0, 0, 0], [0, 0, 0]]);
+  // Per game, winner side and team: scenarios surely in, and scenarios possibly in on a PF tie.
+  // A flat typed array keeps this inner loop cheap; it is reshaped once at the end.
+  const teamCounts = input.summary ? null : new Int32Array(games.length * 2 * n * 2);
+  const surelyIn = new Int32Array(n), possiblyIn = new Int32Array(n);
   const recordBounds = [0, 0];
   const free = games.map((_, i) => i).filter(i => picks[i] < 0);
   const count = mode === 'exact' ? 2 ** free.length : runs;
@@ -1138,8 +1143,10 @@ function calculate(input) {
     for (let i = 0; i < n; i++) {
       if (first[i] === last[i]) seed[i][first[i]]++;
       for (let j = first[i]; j <= last[i]; j++) seedMax[i][j]++;
-      play[i] += Number(last[i] < PLAYOFFS);
-      playMax[i] += Number(first[i] < PLAYOFFS);
+      surelyIn[i] = Number(last[i] < PLAYOFFS);
+      possiblyIn[i] = Number(first[i] < PLAYOFFS);
+      play[i] += surelyIn[i];
+      playMax[i] += possiblyIn[i];
       bye[i] += Number(last[i] < BYES);
       byeMax[i] += Number(first[i] < BYES);
       min[i] = Math.min(min[i], first[i] + 1);
@@ -1159,7 +1166,15 @@ function calculate(input) {
     recordBounds[0] += recordGuaranteed;
     recordBounds[1] += recordPossible;
     for (const i of free) {
-      if (outcomes[i] < 2) tally(impact[i][outcomes[i]]);
+      if (outcomes[i] >= 2) continue;
+      tally(impact[i][outcomes[i]]);
+      if (teamCounts) {
+        const offset = (i * 2 + outcomes[i]) * n * 2;
+        for (let t = 0; t < n; t++) {
+          teamCounts[offset + 2 * t] += surelyIn[t];
+          teamCounts[offset + 2 * t + 1] += possiblyIn[t];
+        }
+      }
     }
   }
   const hasFinalScores = scores.every(Boolean);
@@ -1170,8 +1185,12 @@ function calculate(input) {
   }
   const routes = statuses[team] === 'Alive' ? qualificationRoutes(teams, games, picks, team) : [];
   const week = input.week && statuses[team] === 'Alive' ? weekLines(teams, games, picks, team, input.week) : null;
+  const teamImpact = teamCounts && games.map((_, i) => [0, 1].map(side => teams.map((_, t) => {
+    const offset = ((i * 2 + side) * n + t) * 2;
+    return [teamCounts[offset], teamCounts[offset + 1]];
+  })));
   return {seed, seedMax, play, playMax, bye, byeMax, min, max, by, paths, impact, recordBounds, statuses,
-    routes, week, hasFinalScores, free, count};
+    routes, week, teamImpact, hasFinalScores, free, count};
 }
 
 function rankTable(teams, games, results) {
@@ -1613,6 +1632,19 @@ function renderGameOdds() {
   }
 }
 
+// This week's open games ranked by how far they move every team's playoff share.
+function stakes() {
+  if (!result?.teamImpact) return [];
+  const week = weekToWatch();
+  return result.free.filter(i => G[i].w === week).flatMap(i => {
+    const [a,b] = result.teamImpact[i], na = result.impact[i][0][0], nb = result.impact[i][1][0];
+    if (!na || !nb) return [];
+    const moves = T.map((_,t) => ({t, a:a[t], b:b[t], swing:Math.abs(a[t][0]/na - b[t][0]/nb)}))
+      .sort((x,y) => y.swing - x.swing);
+    return [{i, na, nb, moves, total:moves.reduce((sum,move) => sum + move.swing, 0)}];
+  }).sort((x,y) => y.total - x.total).slice(0,3);
+}
+
 function watchGames() {
   const edges = impacts();
   return watchScope === 'all' ? edges : edges.filter(({i}) => G[i].w === weekToWatch());
@@ -2026,12 +2058,13 @@ const graphicFormats = {
   outlook:{name:'Team outlook', file:'playoff-outlook', accent:'#85ffd0', description:'Playoff and bye chances with the biggest rooting swing.'},
   bubble:{name:'Bubble race', file:'bubble-race', accent:'#ffd080', description:'Teams around sixth place, their records, and points-for.'},
   bracket:{name:'Projected bracket', file:'projected-bracket', accent:'#9bc9ff', description:'First-round byes and quarterfinals under the current picks.'},
-  rooting:{name:'Rooting guide', file:'rooting-guide', accent:'#cbb4ff', description:'The matchups with the biggest impact on the selected team.'}
+  rooting:{name:'Rooting guide', file:'rooting-guide', accent:'#cbb4ff', description:'The matchups with the biggest impact on the selected team.'},
+  stakes:{name:'Stakes this week', file:'stakes-this-week', accent:'#ff9f6e', description:'The three open games this week that move the most teams’ playoff odds.'}
 };
 
 function drawGraphic(canvas, kind, snapshot) {
   const c = canvas.getContext('2d');
-  const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs,picks} = snapshot;
+  const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs,picks,stakes:games,stakesWeek} = snapshot;
   const {accent} = graphicFormats[kind];
   const ink = '#effbf9', muted = '#a5c0c7', panel = '#132832', amber = '#ffd080', red = '#ff9292';
   const sans = '"SWAD Display", system-ui, sans-serif';
@@ -2156,6 +2189,22 @@ function drawGraphic(canvas, kind, snapshot) {
     return;
   }
 
+  if (kind === 'stakes') {
+    title(stakesWeek ? `Week ${stakesWeek} stakes` : 'Stakes this week');
+    caption('Playoff share if the first / second team wins');
+    if (games.length === 0) label('No open games this week.',58,300,44,ink,800);
+    games.forEach(({i,na,nb,moves},j) => {
+      const {a,b} = G[i], y = 192 + 128*j;
+      rect(56,y,1088,116,'#152830');
+      rect(56,y,6,116,accent);
+      label(`${teamName(a)} vs. ${teamName(b)}`,84,y+50,44,ink,800,1040);
+      label(moves.slice(0,2).map(move => `${teamName(move.t)} ${pct(move.a[0],move.a[1],na)} / ${pct(move.b[0],move.b[1],nb)}`)
+        .join('   ·   '),84,y+98,38,muted,700,1040);
+    });
+    footer(scenario ? scenarioNote : `${mode === 'exact' ? 'Exact outcome share' : 'Simulation'} · ${inputs}`, source);
+    return;
+  }
+
   // Team outlook.
   const n = r.count, value = pct(r.play[m],r.playMax[m],n), range = value.includes('–');
   rect(56,48,14,64,T[m].c);
@@ -2234,7 +2283,8 @@ function openGraphic(kind) {
   graphicSnapshot = {r:result, team:S.team, mode:S.mode, cut:cutView(), source, selected, inputs:scoreInputLabel(),
     picks:scenarioCount(),
     bracket:result ? projectedStandings() : null, rooting:result ? watchGames().slice(0,3) : [],
-    rootingWeek:result && watchScope === 'week' ? weekToWatch() : null};
+    rootingWeek:result && watchScope === 'week' ? weekToWatch() : null,
+    stakes:result ? stakes() : [], stakesWeek:weekToWatch()};
   $('graphicFormats').querySelectorAll('[data-format]').forEach(button => {
     button.disabled = !result && button.dataset.format !== 'bubble';
   });

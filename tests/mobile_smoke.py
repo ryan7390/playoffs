@@ -209,7 +209,8 @@ def smoke(browser, site, artifacts=None):
     page.locator('[data-graphic="bubble"]').tap()
     expect(page.locator('[data-format="bubble"]')).to_have_attribute("aria-pressed", "true")
     for kind, name in [
-        ("bubble", "bubble-race"), ("bracket", "projected-bracket"), ("rooting", "rooting-guide")
+        ("bubble", "bubble-race"), ("bracket", "projected-bracket"), ("rooting", "rooting-guide"),
+        ("stakes", "stakes-this-week")
     ]:
         selector = page.locator(f'[data-format="{kind}"]')
         page.evaluate("window.canvasText = []")
