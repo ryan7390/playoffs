@@ -243,7 +243,7 @@ def smoke(browser, site, artifacts=None):
         expect(page.locator(f'[data-style="{style}"]')).to_have_attribute("aria-pressed", "true")
         for kind, name in [
             ("outlook", "playoff-outlook"), ("matchup", "matchup"), ("board", "league-odds"),
-            ("clinch", "clinch-watch"), ("bubble", "bubble-race"), ("rooting", "rooting-guide"),
+            ("clinch", "clinch-watch"), ("bubble", "bubble-race"), ("path", "path-to-playoffs"),
             ("stakes", "stakes-this-week"), ("bracket", "projected-bracket"),
         ]:
             selector = page.locator(f'[data-format="{kind}"]')
@@ -256,7 +256,9 @@ def smoke(browser, site, artifacts=None):
             assert event.value.suggested_filename == filename
             graphic = Path(event.value.path()).read_bytes()
             assert graphic[:8] == b"\x89PNG\r\n\x1a\n"
-            assert unpack(">II", graphic[16:24]) == (1200, 675)
+            width, height = unpack(">II", graphic[16:24])
+            # Path to the playoffs grows with its content; every other card is 1200×675.
+            assert width == 1200 and (675 <= height <= 1400 if kind == "path" else height == 675), (style, kind, height)
             assert graphic not in seen, (style, kind)
             seen.add(graphic)
             assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')") == (kind != "bubble"), (style, kind)
@@ -264,7 +266,14 @@ def smoke(browser, site, artifacts=None):
             assert page.evaluate("Math.min(...window.canvasSizes)") >= 38, (style, kind)
             if artifacts:
                 (artifacts / f"{style}-{filename}").write_bytes(graphic)
-    assert page.evaluate("graphicSnapshot.rootingWeek") == 12
+    # Path to the playoffs: the verdict comes from the best route, and path results that only help
+    # in combination are listed apart from "Root for", which holds results that help on their own.
+    path = page.evaluate("graphicSnapshot.path")
+    assert path["verdict"] == "Win out + 3 results = guaranteed spot", path["verdict"]
+    assert [row["i"] for row in path["own"]] == [3, 7, 11]
+    assert all(row["good"][1] / row["good"][0] > row["bad"][2] / row["bad"][0] for row in path["root"])
+    assert len(path["root"]) == 5 and sum(row["inPath"] for row in path["root"]) == 1
+    assert path["also"] == ["McConkey Kong beats Jess’s Scary Team (W13) · Team Jim beats Lyle’s Loud Team (W14)"]
     # The matchup card leads with the selected team's game and its real conditional shares.
     assert page.evaluate("graphicSnapshot.matchup.focus && graphicSnapshot.matchup.sides[0].t") == 7
     fonts = page.evaluate("""Promise.all(['anton', 'permanent-marker', 'archivo-black'].map(name =>

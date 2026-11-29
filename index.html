@@ -828,7 +828,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
       </section>
       <section id="matchup-picks" class="panel games-panel" data-section data-nav-section>
         <div class="panel-heading"><h2 tabindex="-1">Games</h2>
-          <button type="button" class="small" data-graphic="rooting" disabled>Share rooting guide</button></div>
+          <button type="button" class="small" data-graphic="path" disabled>Share path to playoffs</button></div>
         <p class="score-help" id="games-help">Tap a team to lock a win. Tap it again to unlock.</p>
         <div class="watch-switch" role="group" aria-label="Weeks to show">
           <button type="button" data-watch="all" aria-pressed="true">All remaining</button>
@@ -899,7 +899,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
     <button type="button" data-format="board" aria-pressed="false">League odds</button>
     <button type="button" data-format="clinch" aria-pressed="false">Clinch watch</button>
     <button type="button" data-format="bubble" aria-pressed="false">Bubble race</button>
-    <button type="button" data-format="rooting" aria-pressed="false">Rooting guide</button>
+    <button type="button" data-format="path" aria-pressed="false">Path to playoffs</button>
     <button type="button" data-format="stakes" aria-pressed="false">Stakes</button>
     <button type="button" data-format="bracket" aria-pressed="false">Bracket</button>
   </div>
@@ -2109,7 +2109,7 @@ const graphicFormats = {
   board:{name:'League odds', file:'league-odds', description:'Every team’s playoff chance, highest first.'},
   clinch:{name:'Clinch watch', file:'clinch-watch', description:'Who can clinch a spot or be eliminated this week, and one set of results that settles it by record.'},
   bubble:{name:'Bubble race', file:'bubble-race', description:'Teams around sixth place, their records, and points-for.'},
-  rooting:{name:'Rooting guide', file:'rooting-guide', description:'The matchups with the biggest impact on the selected team.'},
+  path:{name:'Path to the playoffs', file:'path-to-playoffs', description:'What guarantees a spot, your remaining games, and the other results to root for. Taller than the other cards.'},
   stakes:{name:'Stakes this week', file:'stakes-this-week', description:'The three open games this week that move the most teams’ playoff odds.'},
   bracket:{name:'Projected bracket', file:'projected-bracket', description:'First-round byes and quarterfinals under the current picks.'}
 };
@@ -2156,6 +2156,7 @@ const cardStyles = {
     type:{title:['"Card Anton"',400,84,true], kicker:['"Card Bebas"',400,44], name:['"Card Bebas"',400,46],
       label:['"Card Bebas"',400,40], num:['"Card Anton"',400,48], body:['"Card Bebas"',400,42]},
     bg(c, tint = '#1f6bff') {
+      const CARD_H = c.canvas.height;
       c.fillStyle = '#070b16'; c.fillRect(0, 0, CARD_W, CARD_H);
       const band = c.createLinearGradient(0, 0, CARD_W, 0);
       band.addColorStop(0, tint + '66'); band.addColorStop(1, tint + '00');
@@ -2198,10 +2199,11 @@ const cardStyles = {
       cardSlant(c, x, y, w, h, me ? '#ffffff' : '#141c33', 12);
       const barW = Math.min(170, w * .32) * fill;
       if (barW > 0) cardSlant(c, x + w - barW, y, barW, h, color + (me ? 'ff' : '99'), 12);
-      cardSlant(c, x, y, 58, h, color, 12);
+      const block = Math.max(58, say.measure('num', rank, 40) + 26);
+      cardSlant(c, x, y, block, h, color, 12);
       const base = y + h / 2 + 16;
-      say('num', rank, x + 28, base + 1, {size:40, tone:'dark', align:'center', max:52});
-      say('name', name, x + 78, base + 2, {tone:me ? 'dark' : 'ink', max:w - 78 - reserve});
+      say('num', rank, x + block / 2, base + 1, {size:40, tone:'dark', align:'center', max:block - 6});
+      say('name', name, x + block + 20, base + 2, {tone:me ? 'dark' : 'ink', max:w - block - 20 - reserve});
       return {base, ink:me ? 'dark' : 'ink', muted:me ? '#333a4d' : 'muted'};
     },
     panel(c, x, y, w, h, color = '#ffd23f') {
@@ -2231,13 +2233,14 @@ const cardStyles = {
     type:{title:['"Card Marker"',400,62], kicker:['"Card Caveat"',700,46], name:['"Card Caveat"',700,50],
       label:['"Card Caveat"',700,44], num:['"Card Marker"',400,46], body:['"Card Caveat"',700,46]},
     bg(c) {
+      const CARD_H = c.canvas.height;
       c.fillStyle = '#9aa3ad'; c.fillRect(0, 0, CARD_W, CARD_H);
       const board = c.createLinearGradient(0, 0, CARD_W, CARD_H);
       board.addColorStop(0, '#fbfcfd'); board.addColorStop(1, '#e8ecf0');
       c.fillStyle = board; c.fillRect(16, 16, CARD_W - 32, CARD_H - 32);
       for (let i = 0; i < 8; i++) {
         c.fillStyle = '#7f8b9a12'; c.beginPath();
-        c.ellipse(600 + cardJitter() * 1100, 340 + cardJitter() * 600, 150 + cardJitter() * 120, 40 + cardJitter() * 30, cardJitter(), 0, 7);
+        c.ellipse(600 + cardJitter() * 1100, CARD_H / 2 + cardJitter() * (CARD_H - 75), 150 + cardJitter() * 120, 40 + cardJitter() * 30, cardJitter(), 0, 7);
         c.fill();
       }
     },
@@ -2296,6 +2299,7 @@ const cardStyles = {
     type:{title:['"Card Inter"',800,64], kicker:['"Card Inter"',500,38], name:['"Card Inter"',500,38],
       label:['"Card Inter"',500,38], num:['"Card Archivo"',900,46], body:['"Card Inter"',500,38]},
     bg(c) {
+      const CARD_H = c.canvas.height;
       c.fillStyle = '#f4f2ee'; c.fillRect(0, 0, CARD_W, CARD_H);
       c.fillStyle = '#e3311d'; c.fillRect(0, 0, 16, CARD_H);
     },
@@ -2325,8 +2329,9 @@ const cardStyles = {
     row(c, say, x, y, w, h, {rank, name, color, me, reserve = 150}) {
       const base = y + h / 2 + 12, tone = me ? 'bad' : 'ink';
       c.fillStyle = color; c.fillRect(x, base - 26, 12, 26);
-      say('label', rank, x + 26, base, {tone:'muted', max:60});
-      say('name', name, x + 84, base, {tone, weight:me ? 800 : 500, max:w - 84 - reserve});
+      const nameX = x + 26 + Math.max(58, say.measure('label', rank) + 16);
+      say('label', rank, x + 26, base, {tone:'muted'});
+      say('name', name, nameX, base, {tone, weight:me ? 800 : 500, max:x + w - reserve - nameX});
       c.fillStyle = '#0000001c'; c.fillRect(x, y + h - 4, w, 2);
       return {base, ink:tone, muted:'muted'};
     },
@@ -2359,9 +2364,64 @@ function choiceText([i,pick], t) {
   return pick === 2 ? `${teamName(a)} ties ${teamName(b)}` : `${teamName(pick === 0 ? a : b)} beats ${teamName(pick === 0 ? b : a)}`;
 }
 
+// "Path to the playoffs": the best qualification route, the team's remaining games, and the
+// other results that move its share most, plus every result the route needs.
+function pathData() {
+  const m = S.team, status = result.statuses[m], edges = impacts(), byGame = new Map(edges.map(e => [e.i, e]));
+  const counts = (edge, side) => edge && side < 2 ? edge[side ? 'b' : 'a'] : null;
+  if (status !== 'Alive') {
+    const verdict = status === 'Clinched' ? 'Playoff spot secured' : status === 'Eliminated' ? 'No path to the playoffs' : 'Tiebreak unresolved';
+    const detail = status === 'Clinched' ? `In on record in every remaining outcome · Bye: ${percent(result.bye[m],result.byeMax[m],result.count)}`
+      : status === 'Eliminated' ? 'Six teams finish ahead on record in every remaining outcome.'
+      : 'Record and points-for are tied at the cutoff; league tiebreakers decide it.';
+    return {alive:false, verdict, detail, own:[], root:[], week:null, also:[]};
+  }
+  const route = result.routes[0];
+  const own = G.flatMap(({a,b},i) => (a === m || b === m) && byGame.has(i) ? [i] : []).map(i => {
+    const mine = Number(G[i].b === m), edge = byGame.get(i);
+    return {i, opp:mine ? G[i].a : G[i].b, win:counts(edge, mine), loss:counts(edge, 1 - mine)};
+  });
+  const picks = route?.own ?? [];
+  const wins = picks.filter(([i,pick]) => pick < 2 && (pick === 0 ? G[i].a : G[i].b) === m).length;
+  const ties = picks.filter(([,pick]) => pick === 2).length;
+  const mine = !picks.length ? '' : wins === picks.length ? 'Win out'
+    : `Win ${wins}${ties ? `, tie ${ties},` : ''} of ${picks.length}`;
+  const help = route?.help ?? [];
+  const verdict = !route ? 'Needs help' : route.kind === 'record' ? `${mine || 'Current results'} = guaranteed spot`
+    : route.kind === 'pf' ? `Best case: ${mine ? mine.toLowerCase() + ', then ' : ''}points-for decides`
+    : `${mine ? mine + ' + ' : ''}${help.length} ${help.length === 1 ? 'result' : 'results'} = guaranteed spot`;
+  const inPath = new Map(help.map(([i,pick]) => [i, pick]));
+  const chosen = edges.filter(e => e.side >= 0 && G[e.i].a !== m && G[e.i].b !== m).slice(0, 5);
+  // A path result joins "Root for" only if it helps on its own (impacts() names it the better
+  // side). Others help only together with the rest of the path, so they get their own line.
+  const pathOnly = [];
+  for (const [i,pick] of help) {
+    const edge = byGame.get(i);
+    if (edge?.side === pick) { if (!chosen.includes(edge)) chosen.push(edge); }
+    else pathOnly.push([i,pick]);
+  }
+  const root = chosen.sort((x,y) => y.swing - x.swing).map(e => {
+    const pick = inPath.has(e.i) ? inPath.get(e.i) : e.side, {a,b} = G[e.i];
+    return {i:e.i, fan:pick === 1 ? b : a, other:pick === 1 ? a : b, tie:pick === 2,
+      good:counts(e, pick), bad:pick < 2 ? counts(e, 1 - pick) : null, inPath:inPath.has(e.i)};
+  });
+  const wk = result.week, line = (label, choices) => choices && `${label} ${choices.map(choice => choiceText(choice,m)).join(' + ')}`;
+  const week = wk && (wk.clinch || wk.eliminate)
+    ? `Week ${wk.week}: ` + [line('clinches with', wk.clinch), line('out with', wk.eliminate)].filter(Boolean).join(' · ') : null;
+  const also = pathOnly.map(([i,pick]) => `${choiceText([i,pick], -1)} (W${G[i].w})`);
+  const alsoLines = also.reduce((lines, item, k) => (k % 2 ? lines[lines.length - 1] += ' · ' + item : lines.push(item), lines), []);
+  return {alive:true, verdict, detail:null, own, root, week, also:alsoLines};
+}
+function pathHeight(P) {
+  if (!P) return CARD_H;
+  const rows = P.own.length * 76 + (P.own.length ? 66 : 0) + (P.alive ? 56 + Math.max(P.root.length, 1) * 76 : 0)
+    + (P.also.length ? 64 + 50 * P.also.length : 0);
+  return Math.max(CARD_H, 190 + 80 + (P.detail ? 60 : 0) + rows + (P.week ? 64 : 0) + 24 + (CARD_H - CARD_BOTTOM));
+}
+
 function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
   const c = canvas.getContext('2d'), st = cardStyles[styleKey];
-  const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs,picks,stakes:games,stakesWeek,matchup,clinch,standing} = snapshot;
+  const {r,team:m,mode,cut,bracket,rooting,selected,source,inputs,picks,stakes:games,stakesWeek,matchup,clinch,standing} = snapshot;
   const digits = mode === 'exact' ? 1 : 0;
   const pct = (lo,hi,n) => percent(lo,hi,n,digits);
   cardSeed = 7;
@@ -2379,6 +2439,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
     return c.measureText(st.type[role][3] ? String(value).toUpperCase() : String(value)).width;
   };
   say.color = color;
+  const foot = (...args) => { c.save(); c.translate(0, canvas.height - CARD_H); st.foot(c, say, ...args); c.restore(); };
   // Team colors are tuned for dark cards; darken them on the light styles so text stays readable.
   const teamInk = t => st.light ? cardShade(T[t].c, .62) : T[t].c;
 
@@ -2399,7 +2460,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
     if (!matchup) {
       frame();
       empty('No open games this week.', st.head(c, say, `Week ${stakesWeek ?? ''}`.trim(), 'Matchup'));
-      st.foot(c, say, note, source, delayed);
+      foot(note, source, delayed);
       return;
     }
     const sides = matchup.sides;
@@ -2416,7 +2477,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
       say('num', pct(...loss), x + s * 108, top + 360, {size:88, tone:'bad', align, max:350});
     });
     st.vs(c, say, 600, top + 250);
-    st.foot(c, say, scenario ? scenarioNote : `${mode === 'exact' ? 'Playoff share' : 'Playoff chance'} by result · ${inputs}`, source, delayed);
+    foot(scenario ? scenarioNote : `${mode === 'exact' ? 'Playoff share' : 'Playoff chance'} by result · ${inputs}`, source, delayed);
     return;
   }
 
@@ -2437,7 +2498,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
       y += 76;
     }
     const extra = cut.rows.length - rows.length;
-    st.foot(c, say, `${teamName(m)} · ${seedLabel(cut.table,m)}` + (extra > 0 ? ` · ${extra} more tied` : ''), source, delayed);
+    foot(`${teamName(m)} · ${seedLabel(cut.table,m)}` + (extra > 0 ? ` · ${extra} more tied` : ''), source, delayed);
     return;
   }
 
@@ -2454,7 +2515,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
       const value = status === 'Clinched' ? 'IN' : status === 'Eliminated' ? 'OUT' : pct(r.play[team],r.playMax[team],r.count);
       say('num', value, x + w - 14, row.base + 2, {size:42, tone:status === 'Eliminated' ? (team === m ? 'bad' : row.muted) : row.ink, align:'right', max:150});
     });
-    st.foot(c, say, `${note} · Top six make it`, source, delayed);
+    foot(`${note} · Top six make it`, source, delayed);
     return;
   }
 
@@ -2486,7 +2547,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
       .filter(([,list]) => list.length).map(([label,list]) => `${label}: ${list.map(teamName).join(', ')}`).join('  ·  ');
     if (settled) say('label', settled, L, CARD_BOTTOM - 4, {tone:'muted', max:R - L});
     const more = lines.length - max;
-    st.foot(c, say, (scenario ? scenarioNote : 'By record · one set of results that settles it') + (more > 0 ? ` · ${more} more` : ''), source, delayed);
+    foot((scenario ? scenarioNote : 'By record · one set of results that settles it') + (more > 0 ? ` · ${more} more` : ''), source, delayed);
     return;
   }
 
@@ -2503,29 +2564,51 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
         say('name', team == null ? 'Tiebreak unresolved' : teamName(team), x + 110, base, {size:46, max:400});
       });
     });
-    st.foot(c, say, scenario ? `Illustration · ${scenarioNote}`
+    foot(scenario ? `Illustration · ${scenarioNote}`
       : `Illustration · ${mode === 'exact' ? 'known PF only' : 'simulated scores'} · ${inputs}`, source, delayed);
     return;
   }
 
-  if (kind === 'rooting') {
-    frame();
-    const top = st.head(c, say, `${teamName(m)} · ${mode === 'exact' ? 'playoff share' : 'playoff chance'} by winner`,
-      rootingWeek ? `Week ${rootingWeek} rooting guide` : 'Rooting guide');
-    if (rooting.length === 0) empty('All matchups in this view are locked.', top);
-    rooting.forEach((edge,j) => {
-      const game = G[edge.i], y = top + 8 + 134 * j;
-      const options = [[game.a,edge.a,0],[game.b,edge.b,1]];
-      if (edge.side === 1) options.reverse();
-      st.panel(c, L, y, R - L, 122);
-      say('label', 'W' + game.w, L + 24, y + 76, {tone:'muted', max:90});
-      options.forEach(([team,[total,lo,hi],side],i) => {
-        const x = i ? 670 : 196;
-        say('label', `${teamName(team)} wins`, x, y + 50, {tone:'muted', max:440});
-        say('num', pct(lo,hi,total), x, y + 104, {size:52, tone:side === edge.side ? 'good' : 'ink', max:440});
-      });
-    });
-    st.foot(c, say, scenario ? scenarioNote : `Inputs: ${inputs}`, source, delayed);
+  if (kind === 'path') {
+    frame(T[m].c);
+    const P = snapshot.path, w = R - L;
+    let y = st.head(c, say, `${teamName(m)} · ${pct(r.play[m],r.playMax[m],r.count)} now`, 'Path to the playoffs');
+    say('name', P.verdict, L, y + 44, {size:50, tone:'hero', max:w});
+    y += 80;
+    if (P.detail) { say('body', P.detail, L, y + 36, {tone:'muted', max:w}); y += 60; }
+    const section = label => { say('label', label, L, y + 40, {tone:'muted', max:w}); y += 56; };
+    const share = counts => counts ? pct(counts[1],counts[2],counts[0]) : '—';
+    if (P.own.length) {
+      section(`Your games · ${mode === 'exact' ? 'playoff share' : 'playoff chance'} after a win / loss`);
+      for (const {i,opp,win,loss} of P.own) {
+        const row = st.row(c, say, L, y, w, 64, {rank:'W' + G[i].w, name:`vs. ${teamName(opp)}`, color:T[opp].c, reserve:520});
+        say('label', 'Win', R - 500, row.base, {tone:row.muted});
+        say('num', share(win), R - 280, row.base + 2, {size:42, tone:'good', align:'right', max:150});
+        say('label', 'Loss', R - 250, row.base, {tone:row.muted});
+        say('num', share(loss), R - 14, row.base + 2, {size:42, tone:'bad', align:'right', max:150});
+        y += 76;
+      }
+      y += 10;
+    }
+    if (P.alive) {
+      section('Root for · biggest swings in other games');
+      if (!P.root.length) { say('body', 'No other game clearly changes your chances.', L, y + 40, {max:w}); y += 76; }
+      for (const {i,fan,other,tie,good,bad,inPath} of P.root) {
+        const name = `${inPath ? '★ ' : ''}${teamName(fan)} ${tie ? 'ties' : 'over'} ${teamName(other)}`;
+        const row = st.row(c, say, L, y, w, 64, {rank:'W' + G[i].w, name, color:T[fan].c, reserve:350});
+        say('num', share(good), R - 180, row.base + 2, {size:42, tone:'good', align:'right', max:150});
+        if (bad) say('label', 'vs ' + share(bad), R - 14, row.base, {tone:row.muted, align:'right', max:150});
+        y += 76;
+      }
+    }
+    if (P.also.length) {
+      y += 8;
+      section('Also needed for the guaranteed path · helps only with the rest of it');
+      P.also.forEach(line => { say('body', '★ ' + line, L, y + 34, {max:w}); y += 50; });
+    }
+    if (P.week) say('body', P.week, L, y + 44, {tone:'muted', max:w});
+    const star = P.root.some(row => row.inPath) || P.also.length ? '★ in one guaranteed path · ' : '';
+    foot(star + (scenario ? scenarioNote : `${modeLabel} · ${inputs}`), source, delayed);
     return;
   }
 
@@ -2540,7 +2623,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
       say('body', moves.slice(0,2).map(move => `${teamName(move.t)} ${pct(move.a[0],move.a[1],na)} / ${pct(move.b[0],move.b[1],nb)}`)
         .join('   ·   '), L + 26, y + 106, {tone:'muted', max:1040});
     });
-    st.foot(c, say, note, source, delayed);
+    foot(note, source, delayed);
     return;
   }
 
@@ -2571,7 +2654,7 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
     say('label', 'Your picks', px, py + 172, {tone:'muted', max:328});
     (selected.length ? selected.slice(0,3) : ['No clear edge']).forEach((line,j) => say('name', line, px, py + 226 + 54*j, {max:328}));
   }
-  st.foot(c, say, note, source, delayed);
+  foot(note, source, delayed);
 }
 
 // This week's game for the selected team (or, without one, the week's biggest game), with
@@ -2637,6 +2720,7 @@ async function showGraphic(kind) {
   if (generation !== graphicGeneration || !$('graphicDialog').open) return;
   $('graphicStatus').textContent = '';
   try {
+    canvas.height = kind === 'path' ? pathHeight(graphicSnapshot.path) : CARD_H;
     drawGraphic(canvas,kind,graphicSnapshot);
     const png = canvas.toDataURL('image/png');
     const bytes = Uint8Array.from(atob(png.split(',')[1]), c => c.charCodeAt(0));
@@ -2666,7 +2750,7 @@ function openGraphic(kind) {
   graphicSnapshot = {r:result, team:S.team, mode:S.mode, cut:cutView(), source, selected, inputs:scoreInputLabel(),
     picks:scenarioCount(),
     bracket:result ? projectedStandings() : null, rooting:result ? watchGames().slice(0,3) : [],
-    rootingWeek:result && watchScope === 'week' ? weekToWatch() : null,
+    path:result ? pathData() : null,
     stakes:result ? stakes() : [], stakesWeek:result ? weekToWatch() : feed?.currentWeek,
     standing:rankTable(T,G,G.map((_,i) => { const {score,pick} = effectiveGame(i); return {score:score?.map(cents), pick}; })),
     matchup:result ? matchupData() : null};
