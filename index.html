@@ -97,6 +97,14 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 */
+/* Share-card fonts (fonts/README.md). Browsers fetch each only when a card style asks for it. */
+@font-face {font-family:"Card Anton";src:url(fonts/anton.woff2) format("woff2");font-weight:400;font-display:block}
+@font-face {font-family:"Card Bebas";src:url(fonts/bebas-neue.woff2) format("woff2");font-weight:400;font-display:block}
+@font-face {font-family:"Card Marker";src:url(fonts/permanent-marker.woff2) format("woff2");font-weight:400;font-display:block}
+@font-face {font-family:"Card Caveat";src:url(fonts/caveat-bold.woff2) format("woff2");font-weight:700;font-display:block}
+@font-face {font-family:"Card Inter";src:url(fonts/inter-tight-medium.woff2) format("woff2");font-weight:500;font-display:block}
+@font-face {font-family:"Card Inter";src:url(fonts/inter-tight-extrabold.woff2) format("woff2");font-weight:800;font-display:block}
+@font-face {font-family:"Card Archivo";src:url(fonts/archivo-black.woff2) format("woff2");font-weight:900;font-display:block}
 @font-face {
   font-family:"SWAD Display";
   src:url("data:font/woff2;base64,d09GMgABAAAAAG0YABUAAAAA3CgAAGyiAAMzMwAAAAAAAAAAAAAAAAAAAAAAAAAAGosxG4GpfhyBBj9IVkFSg3s/TVZBUkMGYD9TVEFUgV4nFgCBLC8kEQgK\
@@ -713,6 +721,8 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .cut-divider::before,.cut-divider::after {content:'';height:1px;flex:1;background:currentColor;opacity:.45}
 .cut-context {font-size:13px;border-left:2px solid var(--amber);padding-left:8px;margin:9px 0 3px}
 .graphic-formats {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.graphic-styles {padding-bottom:8px;border-bottom:1px solid var(--edge)}
+.graphic-styles button {flex:1}
 .graphic-description {font-size:13px;margin:7px 0 0}
 @media(max-width:760px) {
   :root {--bottom-nav-space:calc(62px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:var(--bottom-nav-space)}
@@ -878,12 +888,20 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 </main>
 <dialog id="graphicDialog" class="graphic-dialog" aria-labelledby="graphicTitle">
   <div class="row"><h2 id="graphicTitle">Share</h2><form method="dialog"><button>Close</button></form></div>
+  <div id="graphicStyles" class="graphic-formats graphic-styles" role="group" aria-label="Card style">
+    <button type="button" data-style="broadcast" aria-pressed="true">Broadcast</button>
+    <button type="button" data-style="whiteboard" aria-pressed="false">Whiteboard</button>
+    <button type="button" data-style="swiss" aria-pressed="false">Swiss</button>
+  </div>
   <div id="graphicFormats" class="graphic-formats" role="group" aria-label="Graphic format">
     <button type="button" data-format="outlook" aria-pressed="true">Team outlook</button>
+    <button type="button" data-format="matchup" aria-pressed="false">Matchup</button>
+    <button type="button" data-format="board" aria-pressed="false">League odds</button>
+    <button type="button" data-format="clinch" aria-pressed="false">Clinch watch</button>
     <button type="button" data-format="bubble" aria-pressed="false">Bubble race</button>
-    <button type="button" data-format="bracket" aria-pressed="false">Bracket</button>
     <button type="button" data-format="rooting" aria-pressed="false">Rooting guide</button>
     <button type="button" data-format="stakes" aria-pressed="false">Stakes</button>
+    <button type="button" data-format="bracket" aria-pressed="false">Bracket</button>
   </div>
   <p id="graphicDescription" class="graphic-description muted" aria-live="polite"></p>
   <canvas id="graphic" width="1200" height="675" aria-label="Playoff outlook image preview"></canvas>
@@ -2086,190 +2104,519 @@ async function copy(value) {
 }
 
 const graphicFormats = {
-  outlook:{name:'Team outlook', file:'playoff-outlook', accent:'#85ffd0', description:'Playoff and bye chances with the biggest rooting swing.'},
-  bubble:{name:'Bubble race', file:'bubble-race', accent:'#ffd080', description:'Teams around sixth place, their records, and points-for.'},
-  bracket:{name:'Projected bracket', file:'projected-bracket', accent:'#9bc9ff', description:'First-round byes and quarterfinals under the current picks.'},
-  rooting:{name:'Rooting guide', file:'rooting-guide', accent:'#cbb4ff', description:'The matchups with the biggest impact on the selected team.'},
-  stakes:{name:'Stakes this week', file:'stakes-this-week', accent:'#ff9f6e', description:'The three open games this week that move the most teams’ playoff odds.'}
+  outlook:{name:'Team outlook', file:'playoff-outlook', description:'Playoff and bye chances with the biggest rooting swing.'},
+  matchup:{name:'Matchup', file:'matchup', description:'This week’s game for the selected team: both teams’ playoff chances with a win or a loss.'},
+  board:{name:'League odds', file:'league-odds', description:'Every team’s playoff chance, highest first.'},
+  clinch:{name:'Clinch watch', file:'clinch-watch', description:'Who can clinch a spot or be eliminated this week, and one set of results that settles it by record.'},
+  bubble:{name:'Bubble race', file:'bubble-race', description:'Teams around sixth place, their records, and points-for.'},
+  rooting:{name:'Rooting guide', file:'rooting-guide', description:'The matchups with the biggest impact on the selected team.'},
+  stakes:{name:'Stakes this week', file:'stakes-this-week', description:'The three open games this week that move the most teams’ playoff odds.'},
+  bracket:{name:'Projected bracket', file:'projected-bracket', description:'First-round byes and quarterfinals under the current picks.'}
 };
 
-function drawGraphic(canvas, kind, snapshot) {
-  const c = canvas.getContext('2d');
-  const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs,picks,stakes:games,stakesWeek} = snapshot;
-  const {accent} = graphicFormats[kind];
-  const ink = '#effbf9', muted = '#a5c0c7', panel = '#132832', amber = '#ffd080', red = '#ff9292';
-  const sans = '"SWAD Display", system-ui, sans-serif';
+/* Share-card styles. Every card is laid out once against this kit: a style supplies the
+   background, header, rows, panels, footer and type roles. Discord previews a 1200 px card at
+   roughly 330–550 px wide, so no text is drawn below 38 px. */
+const CARD_W = 1200, CARD_H = 675, CARD_MIN = 38, CARD_BOTTOM = 596;
+const cardFallback = ', "SWAD Display", system-ui, sans-serif';
+function cardText(c, value, x, y, font, color, align = 'left', max) {
+  c.font = font; c.fillStyle = color; c.textAlign = align;
+  if (max) c.fillText(value, x, y, max); else c.fillText(value, x, y);
+  c.textAlign = 'left';
+}
+function cardSlant(c, x, y, w, h, color, k = 14) {
+  c.fillStyle = color; c.beginPath();
+  c.moveTo(x + k, y); c.lineTo(x + w + k, y); c.lineTo(x + w - k, y + h); c.lineTo(x - k, y + h); c.closePath(); c.fill();
+}
+function cardLine(c, x1, y1, x2, y2, color, width) {
+  c.strokeStyle = color; c.lineWidth = width; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+}
+function cardShade(hex, amount) {
+  const n = parseInt(hex.slice(1), 16), mix = v => Math.round(v * amount);
+  return `rgb(${mix(n >> 16)},${mix(n >> 8 & 255)},${mix(n & 255)})`;
+}
+// Whiteboard strokes wobble a little; a fixed seed keeps every render of a card identical.
+let cardSeed = 1;
+const cardJitter = () => ((cardSeed = cardSeed * 16807 % 2147483647) / 2147483647 - .5);
+function cardScribble(c, points, color, width = 5) {
+  c.strokeStyle = color; c.lineWidth = width; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath();
+  points.forEach(([x,y],i) => i ? c.lineTo(x + cardJitter() * 4, y + cardJitter() * 4) : c.moveTo(x, y));
+  c.stroke();
+}
+function cardBox(c, x, y, w, h, color, width = 4) {
+  cardScribble(c, [[x,y],[x+w/2,y],[x+w,y],[x+w,y+h/2],[x+w,y+h],[x+w/2,y+h],[x,y+h],[x,y+h/2],[x+2,y-3]], color, width);
+}
+
+const cardStyles = {
+  broadcast:{
+    name:'Broadcast',
+    fonts:['400 40px "Card Anton"', '400 40px "Card Bebas"'],
+    tone:{ink:'#ffffff', muted:'#b9c3dd', hero:'#ffd23f', good:'#7dffb2', bad:'#ff8f8f', warn:'#ffd23f', cut:'#ff3b4f', dark:'#0b0b0b'},
+    type:{title:['"Card Anton"',400,84,true], kicker:['"Card Bebas"',400,44], name:['"Card Bebas"',400,46],
+      label:['"Card Bebas"',400,40], num:['"Card Anton"',400,48], body:['"Card Bebas"',400,42]},
+    bg(c, tint = '#1f6bff') {
+      c.fillStyle = '#070b16'; c.fillRect(0, 0, CARD_W, CARD_H);
+      const band = c.createLinearGradient(0, 0, CARD_W, 0);
+      band.addColorStop(0, tint + '66'); band.addColorStop(1, tint + '00');
+      c.fillStyle = band; c.beginPath();
+      c.moveTo(0, 0); c.lineTo(CARD_W * .62, 0); c.lineTo(CARD_W * .38, CARD_H); c.lineTo(0, CARD_H); c.fill();
+      for (let x = -CARD_H; x < CARD_W; x += 24) cardLine(c, x, CARD_H, x + CARD_H * .42, 0, '#ffffff0c', 3);
+    },
+    split(c, left, right) {
+      c.fillStyle = cardShade(left, .24); c.fillRect(0, 0, CARD_W, CARD_H);
+      c.fillStyle = cardShade(right, .24); c.beginPath();
+      c.moveTo(CARD_W * .56, 0); c.lineTo(CARD_W, 0); c.lineTo(CARD_W, CARD_H); c.lineTo(CARD_W * .44, CARD_H); c.fill();
+      for (let x = -CARD_H; x < CARD_W; x += 24) cardLine(c, x, CARD_H, x + CARD_H * .42, 0, '#ffffff10', 3);
+      cardLine(c, CARD_W * .56, 0, CARD_W * .44, CARD_H, '#ffd23f', 14);
+    },
+    head(c, say, kicker, title) {
+      const w = Math.min(say.measure('kicker', kicker) + 48, 700);
+      cardSlant(c, 60, 28, w, 54, '#ffd23f');
+      say('kicker', kicker, 82, 70, {tone:'dark', max:w - 40});
+      if (!title) return 120;
+      say('title', title, 48, 162, {max:760});
+      return 186;
+    },
+    corner(c, say, tag) {
+      if (!tag) return say('label', 'SWAD PLAYOFFS', 1144, 70, {tone:'muted', align:'right', max:380});
+      const w = say.measure('label', tag) + 44;
+      cardSlant(c, 1150 - w, 28, w, 54, '#e8132e');
+      say('label', tag, 1150 - w + 22, 68, {max:w - 40});
+    },
+    foot(c, say, left, right, delayed) {
+      c.fillStyle = '#000'; c.fillRect(0, 611, CARD_W, 64);
+      cardSlant(c, -20, 611, 240, 64, '#ffd23f', 0);
+      c.fillStyle = '#ffd23f'; c.beginPath(); c.moveTo(220, 611); c.lineTo(250, 611); c.lineTo(220, 675); c.fill();
+      say('num', 'SWAD', 34, 662, {size:50, tone:'dark'});
+      c.fillStyle = '#e8132e'; c.beginPath(); c.arc(170, 643, 9, 0, 7); c.fill();
+      const rightWidth = Math.min(say.measure('label', right), 470);
+      say('label', right, 1170, 657, {tone:delayed ? 'warn' : 'muted', align:'right', max:470});
+      say('label', left, 276, 657, {max:1170 - rightWidth - 36 - 276});
+    },
+    row(c, say, x, y, w, h, {rank, name, color, me, fill = 0, reserve = 150}) {
+      cardSlant(c, x, y, w, h, me ? '#ffffff' : '#141c33', 12);
+      const barW = Math.min(170, w * .32) * fill;
+      if (barW > 0) cardSlant(c, x + w - barW, y, barW, h, color + (me ? 'ff' : '99'), 12);
+      cardSlant(c, x, y, 58, h, color, 12);
+      const base = y + h / 2 + 16;
+      say('num', rank, x + 28, base + 1, {size:40, tone:'dark', align:'center', max:52});
+      say('name', name, x + 78, base + 2, {tone:me ? 'dark' : 'ink', max:w - 78 - reserve});
+      return {base, ink:me ? 'dark' : 'ink', muted:me ? '#333a4d' : 'muted'};
+    },
+    panel(c, x, y, w, h, color = '#ffd23f') {
+      cardSlant(c, x, y, w, h, '#141c33', 12);
+      cardSlant(c, x, y, w, 6, color, 2);
+    },
+    rule(c, say, x, y, w, label) {
+      cardSlant(c, x, y - 3, w, 6, '#ff3b4f', 3);
+      if (label) say('label', label, x + w, y - 10, {tone:'cut', align:'right', max:w});
+    },
+    chip(c, say, x, y, value, tone) {
+      const w = say.measure('kicker', value) + 44;
+      cardSlant(c, x, y, w, 56, say.color(tone));
+      say('kicker', value, x + 22, y + 44, {tone:'dark'});
+    },
+    vs(c, say, x, y) {
+      c.fillStyle = '#0b0b0b'; c.beginPath(); c.arc(x, y, 62, 0, 7); c.fill();
+      c.lineWidth = 6; c.strokeStyle = '#ffd23f'; c.stroke();
+      say('num', 'VS', x, y + 24, {size:66, tone:'hero', align:'center'});
+    }
+  },
+
+  whiteboard:{
+    name:'Whiteboard', light:true,
+    fonts:['400 40px "Card Marker"', '700 40px "Card Caveat"'],
+    tone:{ink:'#1b1b1b', muted:'#5b6470', hero:'#1f4fd1', good:'#1b8a3a', bad:'#d62828', warn:'#d62828', cut:'#d62828', dark:'#1b1b1b'},
+    type:{title:['"Card Marker"',400,62], kicker:['"Card Caveat"',700,46], name:['"Card Caveat"',700,50],
+      label:['"Card Caveat"',700,44], num:['"Card Marker"',400,46], body:['"Card Caveat"',700,46]},
+    bg(c) {
+      c.fillStyle = '#9aa3ad'; c.fillRect(0, 0, CARD_W, CARD_H);
+      const board = c.createLinearGradient(0, 0, CARD_W, CARD_H);
+      board.addColorStop(0, '#fbfcfd'); board.addColorStop(1, '#e8ecf0');
+      c.fillStyle = board; c.fillRect(16, 16, CARD_W - 32, CARD_H - 32);
+      for (let i = 0; i < 8; i++) {
+        c.fillStyle = '#7f8b9a12'; c.beginPath();
+        c.ellipse(600 + cardJitter() * 1100, 340 + cardJitter() * 600, 150 + cardJitter() * 120, 40 + cardJitter() * 30, cardJitter(), 0, 7);
+        c.fill();
+      }
+    },
+    split(c) {
+      this.bg(c);
+      cardScribble(c, [[600, 120], [603, 220], [600, 310]], '#1f4fd1', 4);
+      cardScribble(c, [[600, 420], [603, 500], [598, 570]], '#1f4fd1', 4);
+    },
+    head(c, say, kicker, title) {
+      say('kicker', kicker, 56, title ? 66 : 88, {tone:'muted', max:760});
+      if (!title) return 116;
+      say('title', title, 54, 138, {tone:'hero', max:800});
+      return 184;
+    },
+    corner(c, say, tag) {
+      if (!tag) return say('num', 'SWAD', 1140, 76, {size:42, tone:'hero', align:'right'});
+      const w = say.measure('num', tag, 38) + 36;
+      say('num', tag, 1140, 74, {size:38, tone:'bad', align:'right'});
+      cardBox(c, 1158 - w, 30, w, 60, '#d62828', 4);
+    },
+    foot(c, say, left, right, delayed) {
+      cardScribble(c, [[40, 606], [600, 610], [1160, 604]], '#9aa3ad', 3);
+      const rightWidth = Math.min(say.measure('label', right), 480);
+      say('label', right, 1150, 652, {tone:delayed ? 'warn' : 'muted', align:'right', max:480});
+      say('label', left, 52, 652, {tone:'muted', max:1150 - rightWidth - 40 - 52});
+    },
+    row(c, say, x, y, w, h, {rank, name, me, reserve = 150}) {
+      const base = y + h / 2 + 16, tone = me ? 'bad' : 'ink', mark = rank.startsWith('#') ? rank : rank + '.';
+      const nameX = x + Math.max(58, say.measure('name', mark) + 16);
+      say('name', mark, x, base, {tone});
+      say('name', name, nameX, base, {tone, max:x + w - reserve - nameX});
+      if (me) {
+        const width = Math.min(say.measure('name', name), x + w - reserve - nameX);
+        c.strokeStyle = '#d62828'; c.lineWidth = 4; c.beginPath();
+        c.ellipse(nameX + width / 2, base - 15, width / 2 + 22, 32, -.03, 0, 7); c.stroke();
+      }
+      return {base, ink:tone, muted:'muted'};
+    },
+    panel(c, x, y, w, h) { cardBox(c, x, y, w, h, '#1f4fd1', 4); },
+    rule(c, say, x, y, w, label) {
+      cardScribble(c, [[x, y], [x + w * .3, y + 5], [x + w * .6, y - 4], [x + w, y + 3]], '#d62828', 6);
+      if (label) say('label', label, x + w, y - 12, {tone:'cut', align:'right', max:w});
+    },
+    chip(c, say, x, y, value, tone) {
+      const w = say.measure('num', value, 40) + 40;
+      say('num', value, x + 20, y + 44, {size:40, tone});
+      cardBox(c, x, y, w, 58, say.color(tone), 4);
+    },
+    vs(c, say, x, y) { say('num', 'vs', x, y + 16, {size:56, tone:'bad', align:'center'}); }
+  },
+
+  swiss:{
+    name:'Swiss', light:true,
+    fonts:['500 40px "Card Inter"', '800 40px "Card Inter"', '900 40px "Card Archivo"'],
+    tone:{ink:'#111111', muted:'#77736b', hero:'#111111', good:'#111111', bad:'#e3311d', warn:'#b45309', cut:'#e3311d', dark:'#111111'},
+    type:{title:['"Card Inter"',800,64], kicker:['"Card Inter"',500,38], name:['"Card Inter"',500,38],
+      label:['"Card Inter"',500,38], num:['"Card Archivo"',900,46], body:['"Card Inter"',500,38]},
+    bg(c) {
+      c.fillStyle = '#f4f2ee'; c.fillRect(0, 0, CARD_W, CARD_H);
+      c.fillStyle = '#e3311d'; c.fillRect(0, 0, 16, CARD_H);
+    },
+    split(c) {
+      this.bg(c);
+      cardLine(c, 600, 130, 600, 570, '#00000022', 2);
+    },
+    head(c, say, kicker, title) {
+      say('kicker', kicker, 56, title ? 68 : 84, {tone:'bad', max:760});
+      if (!title) return 114;
+      say('title', title, 54, 138, {max:820});
+      cardLine(c, 56, 164, 1144, 164, '#111111', 3);
+      return 190;
+    },
+    corner(c, say, tag) {
+      if (!tag) return say('label', 'SWAD Playoffs', 1144, 68, {tone:'muted', align:'right', max:360});
+      const w = say.measure('kicker', tag, 38) + 36;
+      c.fillStyle = '#e3311d'; c.fillRect(1144 - w, 30, w, 54);
+      say('kicker', tag, 1144 - w + 18, 70, {color:'#ffffff', weight:800});
+    },
+    foot(c, say, left, right, delayed) {
+      cardLine(c, 56, 604, 1144, 604, '#00000022', 2);
+      const rightWidth = Math.min(say.measure('label', right), 480);
+      say('label', right, 1144, 650, {tone:delayed ? 'warn' : 'muted', align:'right', max:480});
+      say('label', left, 56, 650, {tone:'muted', max:1144 - rightWidth - 36 - 56});
+    },
+    row(c, say, x, y, w, h, {rank, name, color, me, reserve = 150}) {
+      const base = y + h / 2 + 12, tone = me ? 'bad' : 'ink';
+      c.fillStyle = color; c.fillRect(x, base - 26, 12, 26);
+      say('label', rank, x + 26, base, {tone:'muted', max:60});
+      say('name', name, x + 84, base, {tone, weight:me ? 800 : 500, max:w - 84 - reserve});
+      c.fillStyle = '#0000001c'; c.fillRect(x, y + h - 4, w, 2);
+      return {base, ink:tone, muted:'muted'};
+    },
+    panel(c, x, y, w, h, color = '#111111') {
+      cardLine(c, x, y, x + w, y, '#111111', 3);
+      c.fillStyle = color; c.fillRect(x, y, 60, 8);
+    },
+    rule(c, say, x, y, w, label) {
+      cardLine(c, x, y, x + w, y, '#e3311d', 3);
+      if (label) say('label', label, x + w, y - 10, {tone:'cut', align:'right', max:w});
+    },
+    chip(c, say, x, y, value, tone) {
+      const w = say.measure('kicker', value, 38) + 40;
+      c.strokeStyle = say.color(tone); c.lineWidth = 3; c.strokeRect(x, y, w, 56);
+      say('kicker', value, x + 20, y + 41, {tone, weight:800});
+    },
+    vs(c, say, x, y) { say('label', 'vs.', x, y + 14, {size:44, tone:'muted', align:'center'}); }
+  }
+};
+let cardStyle = 'broadcast';
+try { if (cardStyles[localStorage.getItem('swad2026-card-style')]) cardStyle = localStorage.getItem('swad2026-card-style'); } catch {}
+
+// Describes one of this week's results from team t's point of view.
+function choiceText([i,pick], t) {
+  const {a,b} = G[i];
+  if (a === t || b === t) {
+    const opponent = teamName(a === t ? b : a);
+    return pick === 2 ? `tie ${opponent}` : (pick === 0 ? a : b) === t ? `beat ${opponent}` : `lose to ${opponent}`;
+  }
+  return pick === 2 ? `${teamName(a)} ties ${teamName(b)}` : `${teamName(pick === 0 ? a : b)} beats ${teamName(pick === 0 ? b : a)}`;
+}
+
+function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
+  const c = canvas.getContext('2d'), st = cardStyles[styleKey];
+  const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs,picks,stakes:games,stakesWeek,matchup,clinch,standing} = snapshot;
   const digits = mode === 'exact' ? 1 : 0;
   const pct = (lo,hi,n) => percent(lo,hi,n,digits);
-  // Discord previews a 1200 px card at roughly 330–550 px wide; 38 px keeps every text about 10 px tall or more.
-  const MIN = 38;
-  function label(value, x, y, size, color = ink, weight = 750, maxWidth = 1088, align = 'left') {
-    c.fillStyle = color;
-    c.font = `${weight} ${Math.max(size, MIN)}px ${sans}`;
-    c.textAlign = align;
-    c.fillText(value, x, y, maxWidth);
-    c.textAlign = 'left';
+  cardSeed = 7;
+  function font(role, o = {}) {
+    const [family, weight, size] = st.type[role];
+    return `${o.weight ?? weight} ${Math.max(o.size ?? size, CARD_MIN)}px ${family}${cardFallback}`;
   }
-  function measure(value, size, weight = 750) {
-    c.font = `${weight} ${Math.max(size, MIN)}px ${sans}`;
-    return c.measureText(value).width;
+  const color = tone => tone?.startsWith('#') || tone?.startsWith('rgb') ? tone : st.tone[tone ?? 'ink'];
+  function say(role, value, x, y, o = {}) {
+    const words = st.type[role][3] ? String(value).toUpperCase() : String(value);
+    cardText(c, words, x, y, font(role, o), o.color ?? color(o.tone), o.align, o.max);
   }
-  function rect(x, y, w, h, color) { c.fillStyle = color; c.fillRect(x,y,w,h); }
-  function chip(value, x, y, color) {
-    const w = measure(value, 38, 800) + 44;
-    c.strokeStyle = color;
-    c.lineWidth = 3;
-    c.beginPath();
-    if (c.roundRect) c.roundRect(x, y, w, 58, 29); else c.rect(x, y, w, 58);
-    c.stroke();
-    label(value, x + 22, y + 42, 38, color, 800);
-  }
-  function footer(left, right) {
-    rect(0,595,1200,80,'#0a121b');
-    const rightWidth = Math.min(measure(right, 38, 650), 560);
-    label(right, 1144, 648, 38, right.startsWith('ESPN delayed') ? amber : muted, 650, 560, 'right');
-    label(left, 56, 648, 38, muted, 650, 1088 - rightWidth - 36);
-  }
-  function title(value) { label(value, 56, 112, 62, ink, 850, 760); }
-  function caption(value) { label(value, 58, 170, 38, accent, 700, 1086); }
+  say.measure = (role, value, size) => {
+    c.font = font(role, {size});
+    return c.measureText(st.type[role][3] ? String(value).toUpperCase() : String(value)).width;
+  };
+  say.color = color;
+  // Team colors are tuned for dark cards; darken them on the light styles so text stays readable.
+  const teamInk = t => st.light ? cardShade(T[t].c, .62) : T[t].c;
 
-  const bg = c.createLinearGradient(0,0,1200,675);
-  bg.addColorStop(0,'#142d33'); bg.addColorStop(.55,'#111d2a'); bg.addColorStop(1,'#080f17');
-  rect(0,0,1200,675,bg);
-  c.strokeStyle = '#ffffff10';
-  c.lineWidth = 1;
-  for (let x = 0; x < 1200; x += 32) {
-    c.beginPath(); c.moveTo(x,0); c.lineTo(x,675); c.stroke();
-  }
   // The bubble race uses official or live standings only, so it never carries the scenario tag.
   const scenario = picks > 0 && kind !== 'bubble';
-  rect(0,0,1200,10,scenario ? amber : accent);
-  if (scenario) {
-    const tag = `SCENARIO · ${picks} ${picks === 1 ? 'PICK' : 'PICKS'}`;
-    const w = measure(tag, 38, 800) + 36;
-    rect(1144 - w,46,w,56,amber);
-    label(tag,1162 - w,87,38,'#1c1606',800);
-  } else {
-    label('SWAD PLAYOFFS',1144,86,38,muted,700,360,'right');
-  }
+  const modeLabel = mode === 'exact' ? 'Exact outcome share' : 'Simulation';
   const scenarioNote = 'Your picks · not actual results';
+  const note = scenario ? scenarioNote : `${modeLabel} · ${inputs}`;
+  const delayed = source.startsWith('ESPN delayed');
+  const frame = (tint) => {
+    st.bg(c, tint);
+    st.corner(c, say, scenario ? `SCENARIO · ${picks} ${picks === 1 ? 'PICK' : 'PICKS'}` : null);
+  };
+  const empty = (message, top) => say('body', message, 58, top + 90, {size:46, max:1080});
+  const L = 56, R = 1144;
+
+  if (kind === 'matchup') {
+    if (!matchup) {
+      frame();
+      empty('No open games this week.', st.head(c, say, `Week ${stakesWeek ?? ''}`.trim(), 'Matchup'));
+      st.foot(c, say, note, source, delayed);
+      return;
+    }
+    const sides = matchup.sides;
+    st.split(c, T[sides[0].t].c, T[sides[1].t].c);
+    st.corner(c, say, scenario ? `SCENARIO · ${picks} ${picks === 1 ? 'PICK' : 'PICKS'}` : null);
+    const top = st.head(c, say, `Week ${matchup.week} · ${matchup.focus ? 'Must-watch' : 'Biggest game'}`, null);
+    sides.forEach(({t,win,loss},j) => {
+      const align = j ? 'right' : 'left', x = j ? R - 8 : L + 8, s = j ? -1 : 1;
+      say('title', teamName(t), x, top + 92, {size:80, align, max:470});
+      say('label', `${standing.records[t]} · Seed ${seedLabel(standing,t)}`, x, top + 146, {tone:teamInk(t), align, max:470});
+      say('label', 'Win', x, top + 236, {tone:'muted', align});
+      say('num', pct(...win), x + s * 108, top + 244, {size:88, tone:'good', align, max:350});
+      say('label', 'Loss', x, top + 352, {tone:'muted', align});
+      say('num', pct(...loss), x + s * 108, top + 360, {size:88, tone:'bad', align, max:350});
+    });
+    st.vs(c, say, 600, top + 250);
+    st.foot(c, say, scenario ? scenarioNote : `${mode === 'exact' ? 'Playoff share' : 'Playoff chance'} by result · ${inputs}`, source, delayed);
+    return;
+  }
 
   if (kind === 'bubble') {
-    title('Race for the sixth seed');
-    caption(cut.live ? `If live scores hold · Week ${cut.week} · ${cut.liveCount} in progress` : cutCaption(cut));
-    let y = 192;
+    frame();
+    const kicker = cut.live ? `If live scores hold · Wk ${cut.week} · ${cut.liveCount} in progress`
+      : cut.finals === G.length ? 'Final standings' : cut.finals ? `${cut.finals} of ${G.length} matchups final` : 'Week 11 baseline';
+    const top = st.head(c, say, kicker, 'Race for the sixth seed');
     const rows = cut.table.order.slice(PLAYOFFS-2, PLAYOFFS+2);
     const boundary = rows.find(team => cut.position[team] !== 'in');
+    let y = top + 4;
     for (const team of rows) {
-      if (team === boundary) {
-        label(cut.tied ? 'TIEBREAK AT THE CUT' : 'SIXTH-SEED CUT LINE',58,y+36,38,accent,700,460);
-        rect(540,y+22,604,2,accent);
-        y += 48;
-      }
-      rect(56,y,1088,72,team === m ? '#254044' : '#152630');
-      rect(56,y,6,72,team === m ? accent : T[team].c);
-      label(seedLabel(cut.table,team),78,y+50,38,accent,800,100);
-      label(teamName(team),190,y+51,44,ink,800,360);
-      label(cut.table.records[team],570,y+50,38,ink,700,120);
-      label(cutPosition(cut,team),700,y+50,38,muted,700,210);
-      label(fmt(cut.table.pf[team]/100)+' PF',1124,y+50,38,ink,700,220,'right');
-      y += 78;
+      if (team === boundary) { y += 34; st.rule(c, say, L, y - 14, R - L, cut.tied ? 'Tiebreak at the cut' : 'Sixth-seed cut line'); y += 6; }
+      const row = st.row(c, say, L, y, R - L, 66, {rank:seedLabel(cut.table,team), name:teamName(team), color:T[team].c, me:team === m, reserve:640});
+      say('label', cut.table.records[team], L + 470, row.base, {tone:row.ink, max:110});
+      say('label', cutPosition(cut,team), L + 600, row.base, {tone:row.muted, max:210});
+      say('label', fmt(cut.table.pf[team]/100) + ' PF', R - 20, row.base, {tone:row.ink, align:'right', max:220});
+      y += 76;
     }
     const extra = cut.rows.length - rows.length;
-    footer(`${teamName(m)} · ${seedLabel(cut.table,m)}` + (extra > 0 ? ` · ${extra} more tied` : ''), source);
+    st.foot(c, say, `${teamName(m)} · ${seedLabel(cut.table,m)}` + (extra > 0 ? ` · ${extra} more tied` : ''), source, delayed);
+    return;
+  }
+
+  if (kind === 'board') {
+    frame();
+    const top = st.head(c, say, stakesWeek ? `Week ${stakesWeek}` : 'League', 'Playoff odds');
+    const order = T.map((_,i) => i).sort((a,b) => r.play[b] - r.play[a] || r.playMax[b] - r.playMax[a]);
+    const rowH = Math.floor((CARD_BOTTOM - top) / 5), w = (R - L - 40) / 2;
+    order.forEach((team,k) => {
+      const x = k < 5 ? L : L + w + 40, y = top + (k % 5) * rowH;
+      const status = r.statuses[team];
+      const row = st.row(c, say, x, y, w, rowH - 12, {rank:String(k + 1), name:teamName(team), color:T[team].c,
+        me:team === m, fill:r.playMax[team] / r.count, reserve:168});
+      const value = status === 'Clinched' ? 'IN' : status === 'Eliminated' ? 'OUT' : pct(r.play[team],r.playMax[team],r.count);
+      say('num', value, x + w - 14, row.base + 2, {size:42, tone:status === 'Eliminated' ? (team === m ? 'bad' : row.muted) : row.ink, align:'right', max:150});
+    });
+    st.foot(c, say, `${note} · Top six make it`, source, delayed);
+    return;
+  }
+
+  if (kind === 'clinch') {
+    frame();
+    const top = st.head(c, say, clinch?.week ? `Week ${clinch.week}` : 'This week', 'Clinch watch');
+    const lines = clinch?.lines ?? [];
+    if (!lines.length) empty(clinch?.week ? `No team can clinch or be eliminated in Week ${clinch.week}.` : 'No open games this week.', top);
+    // Each entry: the team, then its results, wrapped at " + " rather than squeezed.
+    const textW = R - L - 100;
+    let y = top, shown = 0;
+    for (const {t,kind:line,choices} of lines) {
+      const wrapped = [];
+      for (const part of choices.map(choice => choiceText(choice,t))) {
+        const joined = wrapped.length ? wrapped.at(-1) + ' + ' + part : part;
+        if (wrapped.length && say.measure('body', joined) <= textW * 1.1) wrapped[wrapped.length - 1] = joined;
+        else wrapped.push(wrapped.length ? '+ ' + part : part);
+      }
+      const height = 64 + 46 * wrapped.length;
+      if (y + height > CARD_BOTTOM - 44) break;
+      const row = st.row(c, say, L, y, R - L, 60, {rank:seedLabel(standing,t).slice(1), name:teamName(t), color:T[t].c, me:t === m, reserve:300});
+      say('label', line === 'in' ? 'Clinches with' : 'Eliminated with', R - 24, row.base, {tone:line === 'in' ? 'good' : 'bad', align:'right', max:270});
+      wrapped.forEach((text,k) => say('body', text, L + 84, y + 104 + 46 * k, {max:textW}));
+      y += height + 10;
+      shown++;
+    }
+    const max = shown;
+    const settled = [['In', clinch?.settledIn ?? []], ['Out', clinch?.settledOut ?? []]]
+      .filter(([,list]) => list.length).map(([label,list]) => `${label}: ${list.map(teamName).join(', ')}`).join('  ·  ');
+    if (settled) say('label', settled, L, CARD_BOTTOM - 4, {tone:'muted', max:R - L});
+    const more = lines.length - max;
+    st.foot(c, say, (scenario ? scenarioNote : 'By record · one set of results that settles it') + (more > 0 ? ` · ${more} more` : ''), source, delayed);
     return;
   }
 
   if (kind === 'bracket') {
-    title('Projected bracket');
-    caption(bracket.guesses ? `${bracket.guesses} open games filled by projected favorites` : 'All matchups selected');
+    frame();
+    const top = st.head(c, say, bracket.guesses ? `${bracket.guesses} open games filled by projected favorites` : 'All matchups selected', 'Projected bracket');
     bracketMatchups(bracket).forEach(({label:round,slots},j) => {
-      const x = j%2 ? 612 : 56, top = j < 2 ? 196 : 342, height = j < 2 ? 132 : 230;
-      rect(x,top,532,height,'#142832');
-      rect(x,top,532,4,slots.length === 1 ? accent : '#405b69');
-      label(round.toUpperCase(),x+24,top+50,38,muted,700,480);
+      const x = j % 2 ? 612 : L, y = j < 2 ? top + 6 : top + 152, h = j < 2 ? 132 : CARD_BOTTOM - top - 160;
+      st.panel(c, x, y, 532, h);
+      say('label', round, x + 24, y + 48, {tone:'muted', max:480});
       slots.forEach(({rank,team},i) => {
-        const y = top + 110 + 88*i;
-        label('#'+(rank+1),x+24,y,44,accent,800,80);
-        label(team == null ? 'Tiebreak unresolved' : teamName(team),x+104,y,44,ink,800,404);
-        if (i === 0 && slots.length > 1) rect(x+24,y+26,484,2,'#405b69');
+        const base = y + 104 + 82 * i;
+        say('num', '#' + (rank + 1), x + 24, base, {size:44, tone:'hero', max:80});
+        say('name', team == null ? 'Tiebreak unresolved' : teamName(team), x + 110, base, {size:46, max:400});
       });
     });
-    footer(scenario ? `Illustration · ${scenarioNote}`
-      : `Illustration · ${mode === 'exact' ? 'known PF only' : 'simulated scores'} · ${inputs}`, source);
+    st.foot(c, say, scenario ? `Illustration · ${scenarioNote}`
+      : `Illustration · ${mode === 'exact' ? 'known PF only' : 'simulated scores'} · ${inputs}`, source, delayed);
     return;
   }
 
   if (kind === 'rooting') {
-    title(rootingWeek ? `Week ${rootingWeek} rooting guide` : 'Rooting guide');
-    caption(`${teamName(m)} · ${mode === 'exact' ? 'playoff share' : 'playoff chance'} by winner`);
-    if (rooting.length === 0) label('All matchups in this view are locked.',58,300,44,ink,800);
+    frame();
+    const top = st.head(c, say, `${teamName(m)} · ${mode === 'exact' ? 'playoff share' : 'playoff chance'} by winner`,
+      rootingWeek ? `Week ${rootingWeek} rooting guide` : 'Rooting guide');
+    if (rooting.length === 0) empty('All matchups in this view are locked.', top);
     rooting.forEach((edge,j) => {
-      const game = G[edge.i], y = 192 + 128*j;
+      const game = G[edge.i], y = top + 8 + 134 * j;
       const options = [[game.a,edge.a,0],[game.b,edge.b,1]];
       if (edge.side === 1) options.reverse();
-      rect(56,y,1088,116,'#152830');
-      label('W'+game.w,80,y+72,38,muted,700,90);
+      st.panel(c, L, y, R - L, 122);
+      say('label', 'W' + game.w, L + 24, y + 76, {tone:'muted', max:90});
       options.forEach(([team,[total,lo,hi],side],i) => {
         const x = i ? 670 : 196;
-        label(`${teamName(team)} wins`,x,y+46,38,muted,700,440);
-        label(pct(lo,hi,total),x,y+100,52,side === edge.side ? accent : ink,850,440);
+        say('label', `${teamName(team)} wins`, x, y + 50, {tone:'muted', max:440});
+        say('num', pct(lo,hi,total), x, y + 104, {size:52, tone:side === edge.side ? 'good' : 'ink', max:440});
       });
     });
-    footer(scenario ? scenarioNote : `Inputs: ${inputs}`, source);
+    st.foot(c, say, scenario ? scenarioNote : `Inputs: ${inputs}`, source, delayed);
     return;
   }
 
   if (kind === 'stakes') {
-    title(stakesWeek ? `Week ${stakesWeek} stakes` : 'Stakes this week');
-    caption('Playoff share if the first / second team wins');
-    if (games.length === 0) label('No open games this week.',58,300,44,ink,800);
+    frame();
+    const top = st.head(c, say, `${stakesWeek ? 'Week ' + stakesWeek + ' · ' : ''}share if the first / second team wins`, 'Stakes this week');
+    if (games.length === 0) empty('No open games this week.', top);
     games.forEach(({i,na,nb,moves},j) => {
-      const {a,b} = G[i], y = 192 + 128*j;
-      rect(56,y,1088,116,'#152830');
-      rect(56,y,6,116,accent);
-      label(`${teamName(a)} vs. ${teamName(b)}`,84,y+50,44,ink,800,1040);
-      label(moves.slice(0,2).map(move => `${teamName(move.t)} ${pct(move.a[0],move.a[1],na)} / ${pct(move.b[0],move.b[1],nb)}`)
-        .join('   ·   '),84,y+98,38,muted,700,1040);
+      const {a,b} = G[i], y = top + 8 + 134 * j;
+      st.panel(c, L, y, R - L, 122);
+      say('name', `${teamName(a)} vs. ${teamName(b)}`, L + 26, y + 56, {max:1040});
+      say('body', moves.slice(0,2).map(move => `${teamName(move.t)} ${pct(move.a[0],move.a[1],na)} / ${pct(move.b[0],move.b[1],nb)}`)
+        .join('   ·   '), L + 26, y + 106, {tone:'muted', max:1040});
     });
-    footer(scenario ? scenarioNote : `${mode === 'exact' ? 'Exact outcome share' : 'Simulation'} · ${inputs}`, source);
+    st.foot(c, say, note, source, delayed);
     return;
   }
 
   // Team outlook.
+  frame(T[m].c);
+  const top = st.head(c, say, mode === 'exact' ? 'Makes playoffs in' : 'Simulated playoff chance', teamName(m));
   const n = r.count, value = pct(r.play[m],r.playMax[m],n), range = value.includes('–');
-  rect(56,48,14,64,T[m].c);
-  label(teamName(m),90,106,72,ink,850,640);
-  label(mode === 'exact' ? 'MAKES PLAYOFFS IN' : 'SIMULATED PLAYOFF CHANCE',58,186,38,muted,700,680);
-  label(value,48,range ? 340 : 372,range ? 150 : 210,accent,850,690);
+  say('num', value, L - 6, top + (range ? 150 : 196), {size:range ? 130 : 196, tone:'hero', max:670});
   const status = r.statuses[m];
-  chip(status.toUpperCase(),58,400,status === 'Clinched' ? accent : status === 'Eliminated' ? red : amber);
-  if (r.play[m] !== r.playMax[m]) label('Points-for tie at the cutoff',58,516,38,muted,650,680);
-  rect(760,150,384,400,panel);
-  label('BYE',788,196,38,muted,700,328);
-  label(pct(r.bye[m],r.byeMax[m],n),788,256,56,ink,850,328);
-  rect(788,276,328,2,'#2c4652');
+  st.chip(c, say, L, top + 232, status, status === 'Clinched' ? 'good' : status === 'Eliminated' ? 'bad' : 'hero');
+  if (r.play[m] !== r.playMax[m]) say('label', 'Points-for tie at the cutoff', L, top + 350, {tone:'muted', max:660});
+  const px = 790, py = top + 4;
+  st.panel(c, 760, py, 384, CARD_BOTTOM - py - 6);
+  say('label', 'Bye', px, py + 52, {tone:'muted', max:328});
+  say('num', pct(r.bye[m],r.byeMax[m],n), px, py + 112, {size:56, max:328});
   const edge = rooting.find(g => g.side >= 0);
   if (edge) {
     const game = G[edge.i], own = game.a === m || game.b === m;
     const sides = [[game.a,edge.a,0],[game.b,edge.b,1]];
     if (own && game.b === m) sides.reverse();
-    label(`WEEK ${game.w} · BIGGEST SWING`,788,324,38,muted,700,328);
+    say('label', `Week ${game.w} · biggest swing`, px, py + 172, {tone:'muted', max:328});
     sides.forEach(([team,[total,lo,hi],side],j) => {
-      const y = 370 + 96*j;
-      label(own ? (team === m ? 'Win' : 'Loss') : `${teamName(team)} wins`,788,y,38,muted,700,328);
-      label(pct(lo,hi,total),788,y+50,46,side === edge.side ? accent : ink,850,328);
+      const y = py + 222 + 96 * j;
+      say('label', own ? (team === m ? 'Win' : 'Loss') : `${teamName(team)} wins`, px, y, {tone:'muted', max:328});
+      say('num', pct(lo,hi,total), px, y + 50, {size:46, tone:side === edge.side ? 'good' : 'ink', max:328});
     });
   } else {
-    label('YOUR PICKS',788,324,38,muted,700,328);
-    (selected.length ? selected.slice(0,3) : ['No clear edge']).forEach((line,j) => label(line,788,376 + 54*j,44,ink,800,328));
+    say('label', 'Your picks', px, py + 172, {tone:'muted', max:328});
+    (selected.length ? selected.slice(0,3) : ['No clear edge']).forEach((line,j) => say('name', line, px, py + 226 + 54*j, {max:328}));
   }
-  footer(scenario ? scenarioNote : `${mode === 'exact' ? 'Exact outcome share' : 'Simulation'} · ${inputs}`, source);
+  st.foot(c, say, note, source, delayed);
 }
 
-let graphicFile, graphicUrl, graphicSnapshot, graphicGeneration = 0;
+// This week's game for the selected team (or, without one, the week's biggest game), with
+// each team's playoff count when it wins and when it loses.
+function matchupData() {
+  const week = weekToWatch();
+  if (!result?.teamImpact || !week) return null;
+  const open = result.free.filter(i => G[i].w === week);
+  const i = open.find(i => G[i].a === S.team || G[i].b === S.team) ?? stakes()[0]?.i;
+  if (i == null) return null;
+  const n = [result.impact[i][0][0], result.impact[i][1][0]];
+  if (!n[0] || !n[1]) return null;
+  const {a,b} = G[i], counts = result.teamImpact[i];
+  const side = (t, wins) => ({t, win:[...counts[wins][t], n[wins]], loss:[...counts[1-wins][t], n[1-wins]]});
+  const sides = [side(a,0), side(b,1)];
+  if (b === S.team) sides.reverse();
+  return {i, week, focus:a === S.team || b === S.team, sides};
+}
+
+// Teams that can clinch or be eliminated by record this week, using the same search as the
+// "This week" lines in the qualification panel.
+function clinchData(standing) {
+  const week = weekToWatch(), picks = inputForModel().picks;
+  const open = Boolean(week) && G.some((g,i) => g.w === week && picks[i] < 0);
+  const data = {week:open ? week : null, lines:[], settledIn:[], settledOut:[]};
+  if (!result) return data;
+  T.forEach((_,t) => {
+    const status = result.statuses[t];
+    if (status === 'Clinched') data.settledIn.push(t);
+    else if (status === 'Eliminated') data.settledOut.push(t);
+    else if (status === 'Alive' && open) {
+      const found = weekLines(T, G, picks, t, week);
+      if (found?.clinch) data.lines.push({t, kind:'in', choices:found.clinch});
+      if (found?.eliminate) data.lines.push({t, kind:'out', choices:found.eliminate});
+    }
+  });
+  const rank = t => t === S.team ? -1 : standing.order.indexOf(t);
+  data.lines.sort((x,y) => rank(x.t) - rank(y.t) || (x.kind === 'out') - (y.kind === 'out'));
+  return data;
+}
+
+let graphicFile, graphicUrl, graphicSnapshot, graphicKind = 'outlook', graphicGeneration = 0;
 async function showGraphic(kind) {
   const generation = ++graphicGeneration;
+  graphicKind = kind;
   const {name,file,description} = graphicFormats[kind];
   const canvas = $('graphic'), imageButton = $('sendGraphic'), download = $('downloadGraphic');
   $('graphicStatus').textContent = 'Preparing graphic…';
@@ -2278,10 +2625,15 @@ async function showGraphic(kind) {
   $('graphicFormats').querySelectorAll('[data-format]').forEach(button => {
     button.setAttribute('aria-pressed',button.dataset.format === kind);
   });
+  $('graphicStyles').querySelectorAll('[data-style]').forEach(button => {
+    button.setAttribute('aria-pressed',button.dataset.style === cardStyle);
+  });
   imageButton.hidden = true;
   download.hidden = true;
-  try { await document.fonts?.load('850 48px "SWAD Display"'); }
-  catch { /* The system font remains available. */ }
+  if (kind === 'clinch' && graphicSnapshot.clinch === undefined) graphicSnapshot.clinch = clinchData(graphicSnapshot.standing);
+  // A style's fonts download the first time a card uses them; a failed load falls back to SWAD Display.
+  try { await Promise.all(['850 48px "SWAD Display"', ...cardStyles[cardStyle].fonts].map(spec => document.fonts?.load(spec))); }
+  catch { /* The fallback fonts remain available. */ }
   if (generation !== graphicGeneration || !$('graphicDialog').open) return;
   $('graphicStatus').textContent = '';
   try {
@@ -2315,7 +2667,9 @@ function openGraphic(kind) {
     picks:scenarioCount(),
     bracket:result ? projectedStandings() : null, rooting:result ? watchGames().slice(0,3) : [],
     rootingWeek:result && watchScope === 'week' ? weekToWatch() : null,
-    stakes:result ? stakes() : [], stakesWeek:weekToWatch()};
+    stakes:result ? stakes() : [], stakesWeek:result ? weekToWatch() : feed?.currentWeek,
+    standing:rankTable(T,G,G.map((_,i) => { const {score,pick} = effectiveGame(i); return {score:score?.map(cents), pick}; })),
+    matchup:result ? matchupData() : null};
   $('graphicFormats').querySelectorAll('[data-format]').forEach(button => {
     button.disabled = !result && button.dataset.format !== 'bubble';
   });
@@ -2332,6 +2686,13 @@ document.querySelector('main').addEventListener('click', event => {
 $('graphicFormats').addEventListener('click', event => {
   const kind = event.target.closest('[data-format]')?.dataset.format;
   if (kind) showGraphic(kind);
+});
+$('graphicStyles').addEventListener('click', event => {
+  const style = event.target.closest('[data-style]')?.dataset.style;
+  if (!style || !cardStyles[style]) return;
+  cardStyle = style;
+  try { localStorage.setItem('swad2026-card-style', style); } catch {}
+  showGraphic(graphicKind);
 });
 $('graphicDialog').addEventListener('close', () => {
   if (graphicUrl) URL.revokeObjectURL(graphicUrl);

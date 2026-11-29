@@ -236,28 +236,46 @@ def smoke(browser, site, artifacts=None):
 
     page.locator('[data-graphic="bubble"]').tap()
     expect(page.locator('[data-format="bubble"]')).to_have_attribute("aria-pressed", "true")
-    for kind, name in [
-        ("bubble", "bubble-race"), ("bracket", "projected-bracket"), ("rooting", "rooting-guide"),
-        ("stakes", "stakes-this-week")
-    ]:
-        selector = page.locator(f'[data-format="{kind}"]')
-        page.evaluate("window.canvasText = []")
-        selector.tap()
-        expect(selector).to_have_attribute("aria-pressed", "true")
-        with page.expect_download() as event:
-            page.locator("#downloadGraphic").tap()
-        filename = f"swad-{name}.png"
-        assert event.value.suggested_filename == filename
-        graphic = Path(event.value.path()).read_bytes()
-        assert graphic[:8] == b"\x89PNG\r\n\x1a\n"
-        assert unpack(">II", graphic[16:24]) == (1200, 675)
-        assert graphic != png
-        assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')") == (kind != "bubble")
-        # Every card text stays legible at Discord's preview size.
-        assert page.evaluate("Math.min(...window.canvasSizes)") >= 38
-        if artifacts:
-            (artifacts / filename).write_bytes(graphic)
+    # Every card in every style: a 1200×675 PNG, the scenario tag, and no text below 38 px.
+    seen = set()
+    for style in ["broadcast", "whiteboard", "swiss"]:
+        page.locator(f'[data-style="{style}"]').tap()
+        expect(page.locator(f'[data-style="{style}"]')).to_have_attribute("aria-pressed", "true")
+        for kind, name in [
+            ("outlook", "playoff-outlook"), ("matchup", "matchup"), ("board", "league-odds"),
+            ("clinch", "clinch-watch"), ("bubble", "bubble-race"), ("rooting", "rooting-guide"),
+            ("stakes", "stakes-this-week"), ("bracket", "projected-bracket"),
+        ]:
+            selector = page.locator(f'[data-format="{kind}"]')
+            page.evaluate("window.canvasText = []; window.canvasSizes = []")
+            selector.tap()
+            expect(selector).to_have_attribute("aria-pressed", "true")
+            with page.expect_download() as event:
+                page.locator("#downloadGraphic").tap()
+            filename = f"swad-{name}.png"
+            assert event.value.suggested_filename == filename
+            graphic = Path(event.value.path()).read_bytes()
+            assert graphic[:8] == b"\x89PNG\r\n\x1a\n"
+            assert unpack(">II", graphic[16:24]) == (1200, 675)
+            assert graphic not in seen, (style, kind)
+            seen.add(graphic)
+            assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')") == (kind != "bubble"), (style, kind)
+            # Every card text stays legible at Discord's preview size.
+            assert page.evaluate("Math.min(...window.canvasSizes)") >= 38, (style, kind)
+            if artifacts:
+                (artifacts / f"{style}-{filename}").write_bytes(graphic)
     assert page.evaluate("graphicSnapshot.rootingWeek") == 12
+    # The matchup card leads with the selected team's game and its real conditional shares.
+    assert page.evaluate("graphicSnapshot.matchup.focus && graphicSnapshot.matchup.sides[0].t") == 7
+    fonts = page.evaluate("""Promise.all(['anton', 'permanent-marker', 'archivo-black'].map(name =>
+        fetch('fonts/' + name + '.woff2').then(r => [r.status, r.headers.get('content-type')])))""")
+    assert fonts == [[200, "font/woff2"]] * 3, fonts
+    page.get_by_role("button", name="Close", exact=True).tap()
+    # The chosen style is remembered for the next share.
+    assert page.evaluate("localStorage.getItem('swad2026-card-style')") == "swiss"
+    page.locator("#shareGraphic").tap()
+    expect(page.locator('[data-style="swiss"]')).to_have_attribute("aria-pressed", "true")
+    page.locator('[data-style="broadcast"]').tap()
     page.get_by_role("button", name="Close", exact=True).tap()
     page.locator('[data-watch="all"]').tap()
     expect(page.locator("#week13")).to_be_visible()

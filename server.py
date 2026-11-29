@@ -10,6 +10,8 @@ from scripts.sync_espn import fetch, sanitize
 
 ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
+# Share-card fonts, loaded only when the Share dialog opens. Only these exact files are served.
+FONTS = {f"/fonts/{path.name}": path.read_bytes() for path in (ROOT / "fonts").glob("*.woff2")}
 TTL = 300
 RETRY = 60
 lock = threading.Lock()
@@ -81,6 +83,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path in ("/", "/index.html"):
             self.reply(200, INDEX, "text/html; charset=utf-8", head=head)
+        elif path in FONTS:
+            self.reply(200, FONTS[path], "font/woff2", cache="public, max-age=604800", head=head)
         elif path == "/healthz":
             self.reply(200, b'{"status":"ok"}', "application/json", head=head)
         elif path == "/league.json":
