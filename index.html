@@ -670,6 +670,9 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .path-feedback {display:flex;justify-content:space-between;align-items:center;gap:8px;margin:7px 0 10px;padding:4px 8px;
   background:#153535;border:1px solid #3b6b66;border-radius:7px;min-height:38px;color:#ccf5e9;font-size:13px}
 .path-feedback button {min-height:44px}
+.week-lines {margin:10px 0;padding:8px 10px;border:1px solid #3b6b66;border-radius:8px;background:#11222a}
+.week-lines .week-stamp {margin:0}
+.week-lines ul {margin:5px 0 0;padding-left:18px;display:grid;gap:4px;font-size:14px}
 
 .path-options li {display:flex;padding:7px 0;border-bottom:1px solid var(--edge)}
 .path-options li:last-child {border-bottom:0}
@@ -1157,8 +1160,9 @@ function calculate(input) {
     });
   }
   const routes = statuses[team] === 'Alive' ? qualificationRoutes(teams, games, picks, team) : [];
+  const week = input.week && statuses[team] === 'Alive' ? weekLines(teams, games, picks, team, input.week) : null;
   return {seed, seedMax, play, playMax, bye, byeMax, min, max, by, paths, impact, recordBounds, statuses,
-    routes, hasFinalScores, free, count};
+    routes, week, hasFinalScores, free, count};
 }
 
 function rankTable(teams, games, results) {
@@ -1223,6 +1227,44 @@ function pickDelta(before, after, digits) {
   return {direction, text:limits[0] === limits[1] ? limits[0] : limits.join(' to ')};
 }
 
+// The smallest set of this week's winners that settles the team's status by record.
+// Games the set leaves open can still go either way or tie, matching the clinch checks.
+function weekLines(teams, games, picks, team, week) {
+  const open = games.flatMap((g,i) => g.w === week && picks[i] < 0 ? [i] : []);
+  if (!open.length) return null;
+  const k = open.length, total = 3 ** k, statuses = [], scenario = picks.slice();
+  const digit = (code, j) => Math.floor(code / 3 ** j) % 3;
+  for (let code = 0; code < total; code++) {
+    open.forEach((i,j) => { scenario[i] = digit(code,j); });
+    statuses.push(recordStatus(teams, games, scenario, team));
+  }
+  function subsets(size, from = 0) {
+    if (!size) return [[]];
+    const list = [];
+    for (let j = from; j <= k - size; j++) for (const rest of subsets(size - 1, j + 1)) list.push([j, ...rest]);
+    return list;
+  }
+  function find(target) {
+    // Try the team's own favourable (or unfavourable) result first so the lines read naturally.
+    const prefer = open.map(i => games[i].a === team || games[i].b === team
+      ? Number((games[i].a === team) !== (target === 'Clinched')) : 0);
+    for (let size = 1; size <= k; size++) {
+      for (const subset of subsets(size)) {
+        for (let bits = 0; bits < 2 ** size; bits++) {
+          const fixed = subset.map((j,t) => [j, prefer[j] ^ ((bits >> t) & 1)]);
+          let settled = true;
+          for (let code = 0; code < total && settled; code++) {
+            if (fixed.every(([j,pick]) => digit(code,j) === pick) && statuses[code] !== target) settled = false;
+          }
+          if (settled) return fixed.map(([j,pick]) => [open[j], pick]);
+        }
+      }
+    }
+    return null;
+  }
+  return {week, clinch:find('Clinched'), eliminate:find('Eliminated')};
+}
+
 const scoreOK = x => Array.isArray(x) && x.length === 2 &&
   x.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 500);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1270,7 +1312,8 @@ function effectiveGame(i) {
 
 function inputForModel() {
   const effective = G.map((_, i) => effectiveGame(i));
-  return {teams:T, games:G, mode:S.mode, team:S.team, runs:S.runs,
+  const week = feed?.currentWeek ?? G.find((g,i) => effective[i].pick < 0)?.w;
+  return {teams:T, games:G, mode:S.mode, team:S.team, runs:S.runs, week,
     picks:effective.map(g => g.pick), scores:effective.map(g => g.score),
     models:G.map((g,i) => gameModel(g, feed?.currentWeek === g.w ? feed.games[i] : null, S.ratings, S.sd))};
 }
@@ -1280,7 +1323,7 @@ function makeWorker() {
   const source = [
     `const PLAYOFFS = ${PLAYOFFS}, BYES = ${BYES};`,
     `const winner = ${winner}, cents = ${cents}, counts = ${counts};`,
-    probabilityBounds, addOutcome, recordWitness, recordStatus, qualificationRoutes, normalLogTail, lockModel,
+    probabilityBounds, addOutcome, recordWitness, recordStatus, qualificationRoutes, weekLines, normalLogTail, lockModel,
     sampler, sampleScore, calculate,
     `self.onmessage = ({data:{id,input}}) => {
       try { self.postMessage({id, result:calculate(input)}); }
@@ -1543,7 +1586,7 @@ function renderQualification() {
   const m = S.team, {routes,statuses,hasFinalScores} = result, status = statuses[m];
   const hasPicks = hasScenarioPicks();
   const source = hasPicks ? 'Uses your matchup picks and ESPN finals.' : 'Uses the latest official results available.';
-  const state = JSON.stringify([m,status,routes,hasFinalScores,hasPicks]);
+  const state = JSON.stringify([m,status,routes,hasFinalScores,hasPicks,result.week]);
   const body = $('qualification-body');
   if (state === displayedPath) {
     body.querySelectorAll('[data-route]').forEach(button => { button.disabled = false; });
@@ -1588,7 +1631,16 @@ function renderQualification() {
   const pickCount = best.own.length + (best.help?.length ?? 0);
   const action = pickCount ? `<div class="path-action"><button type="button" data-route="0">Try this path</button>
     <small>Applies ${pickCount} matchup ${pickCount === 1 ? 'pick' : 'picks'}</small></div>` : '';
-  body.innerHTML = `<h3 class="path-headline">${title}</h3><p>${detail}</p>${note}
+  const thisWeek = result.week ? (() => {
+    const line = (lead, choices, none) => choices
+      ? `<li><b>${lead}:</b> ${choices.map(choice => gameOutcome(choice,false).label).join(' + ')}</li>` : `<li>${none}</li>`;
+    const {week,clinch,eliminate} = result.week;
+    const lines = clinch || eliminate
+      ? line('Clinches with', clinch, 'Can’t clinch this week') + line('Eliminated with', eliminate, 'Can’t be eliminated this week')
+      : `<li>No Week ${week} result settles ${text(m)}’s spot by record.</li>`;
+    return `<div class="week-lines"><p class="week-stamp">This week · Week ${week}</p><ul>${lines}</ul></div>`;
+  })() : '';
+  body.innerHTML = `<h3 class="path-headline">${title}</h3><p>${detail}</p>${note}${thisWeek}
     ${best.own.length ? steps(best.own,true) : ''}${help}
     ${action}${alternatives}`;
 }

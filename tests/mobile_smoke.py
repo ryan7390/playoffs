@@ -69,6 +69,8 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#games-help")).to_contain_text("Team I's playoff share")
     assert page.evaluate("document.querySelector('#week12 .game').id") == "game3"
     expect(page.locator("#qualification-body")).to_contain_text("one set of results that guarantees a spot")
+    expect(page.locator("#qualification-body .week-lines")).to_contain_text("This week · Week 12")
+    expect(page.locator("#qualification-body .week-lines")).to_contain_text("No Week 12 result settles Team I’s spot")
     expect(page.locator("#cut-source")).to_contain_text("Week 11 baseline")
     expect(page.locator("#cut-source")).to_contain_text("Live scores unavailable")
     expect(page.locator('[data-cut="live"]')).to_be_disabled()

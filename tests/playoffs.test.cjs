@@ -194,3 +194,48 @@ test('pick deltas compare shares and leave overlapping PF ranges unsigned', () =
   assert.equal(call('pickDelta([2,4,10],[3,5,10],1)'), null);
   assert.equal(call('pickDelta([25,25,100],[251,251,1000],0)'), null);
 });
+
+test('this-week lines are sufficient with ties allowed and as short as possible', () => {
+  const {teams,games} = call('({teams:T,games:G})');
+  const status = picks => run(`recordStatus(T,G,${JSON.stringify(picks)},${context.team})`);
+  const states = [
+    {week:12, picks:games.map(() => -1)},
+    {week:13, picks:games.map(g => g.w === 12 ? 0 : -1)},
+    {week:14, picks:games.map(g => g.w < 14 ? 1 : -1)},
+  ];
+  let checked = 0;
+  for (const {week,picks} of states) {
+    const open = games.flatMap((g,i) => g.w === week && picks[i] < 0 ? [i] : []);
+    for (let team = 0; team < teams.length; team++) {
+      context.team = team;
+      const lines = call(`weekLines(T,G,${JSON.stringify(picks)},${team},${week})`);
+      for (const [target, fixed] of [['Clinched', lines.clinch], ['Eliminated', lines.eliminate]]) {
+        // Does every completion of the week, ties included, reach the target?
+        const settles = assignment => {
+          const free = open.filter(i => !assignment.some(([j]) => j === i));
+          for (let code = 0; code < 3 ** free.length; code++) {
+            const scenario = picks.slice();
+            for (const [i,pick] of assignment) scenario[i] = pick;
+            free.forEach((i,j) => { scenario[i] = Math.floor(code / 3 ** j) % 3; });
+            if (status(scenario) !== target) return false;
+          }
+          return true;
+        };
+        const shorter = size => {
+          const pick = (from, chosen) => chosen.length === size
+            ? Array.from({length:2 ** size}, (_,bits) => chosen.map((i,t) => [i,(bits >> t) & 1])).some(settles)
+            : open.slice(from).some((i,j) => pick(from + j + 1, [...chosen, i]));
+          return pick(0, []);
+        };
+        if (fixed) {
+          assert.ok(settles(fixed), `${target} line for team ${team} in week ${week}`);
+          for (let size = 1; size < fixed.length; size++) assert.ok(!shorter(size));
+          checked++;
+        } else {
+          for (let size = 1; size <= open.length; size++) assert.ok(!shorter(size), `missed ${target} for ${team}`);
+        }
+      }
+    }
+  }
+  assert.ok(checked > 0);
+});
