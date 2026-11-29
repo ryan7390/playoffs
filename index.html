@@ -518,6 +518,8 @@ header {background:linear-gradient(105deg,#111d2a 20%,#172f33 100%);padding:14px
 .header-actions {display:flex;align-items:center;gap:8px;flex:none}
 .share-button {display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 14px;background:#74e1b6;color:#102b24;border:0;font-weight:800}
 .share-button:disabled {opacity:.55}
+.start-over-button {display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 12px;background:#17212d;color:var(--txt);border:1px solid #3a4a5c;font-weight:750}
+.start-over-button:disabled {opacity:.4}
 .toolbar button,.toolbar select {min-height:44px}
 button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3}
 .dashboard-grid,.content-layout {display:grid;gap:16px;margin-bottom:18px}
@@ -648,6 +650,10 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   .pick-toolbar {gap:6px}
   .pick-toolbar button,.pick-more summary {font-size:12px;min-height:44px}
 }
+@media(max-width:560px) {
+  .start-over-button {width:44px;padding:0;justify-content:center}
+  .start-over-button .share-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
 @media(max-width:420px) {
   .share-button {width:44px;padding:0;justify-content:center}
   .share-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -743,6 +749,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 <header><div class="wrap masthead"><div class="brand"><div class="eyebrow">SWAD League</div>
 <h1>Playoff Machine<span class="green">.</span></h1></div>
 <div class="header-actions"><button type="button" class="feed-pill" id="syncstamp" data-state="checking" aria-label="Checking ESPN…">Checking ESPN…</button>
+  <button type="button" id="startOver" class="start-over-button" disabled><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span class="share-label">Start over</span></button>
   <button type="button" id="shareGraphic" class="share-button" disabled><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span class="share-label">Share</span></button></div></div></header>
 <main class="wrap">
   <nav class="section-nav" aria-label="Jump to playoff section">
@@ -753,8 +760,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   </nav>
   <div id="scenario-bar" class="scenario-bar" role="region" aria-label="Scenario picks" hidden>
     <span id="scenario-text"></span>
-    <span class="scenario-actions"><button type="button" id="scenario-keep" hidden>Keep</button>
-      <button type="button" id="show-actual">Show actual</button><button type="button" id="actual-undo" hidden>Undo</button></span>
+    <span class="scenario-actions"><button type="button" id="start-over-bar">Start over</button><button type="button" id="actual-undo" hidden>Undo</button></span>
   </div>
   <div id="toast" role="status"></div>
   <div class="dashboard-grid">
@@ -1330,8 +1336,29 @@ function load(o) {
 
 function encode() { return btoa(JSON.stringify(S)); }
 function decode(code) { load(JSON.parse(atob(code.trim().replace(/^.*#s=/, '')))); }
+// Only the viewed team and model are remembered; every visit opens on actual results.
 function persist() {
-  try { localStorage.setItem('swad2026-v1', JSON.stringify(S)); } catch {}
+  try { localStorage.setItem('swad2026-v1', JSON.stringify({team:S.team, mode:S.mode})); } catch {}
+}
+function restoreView(o) {
+  if (Number.isInteger(o?.team) && T[o.team]) S.team = o.team;
+  S.mode = o?.mode === 'sim' ? 'sim' : 'exact';
+}
+const sharedHash = () => location.hash.startsWith('#s=');
+function setHash(hash) {
+  try { history.replaceState(null, '', location.pathname + location.search + hash); } catch {}
+}
+// Settings that change the numbers away from actual results for the viewed team and model.
+function modelEdits() {
+  const fresh = initialState();
+  return S.ratings.some((v,i) => v !== fresh.ratings[i]) || S.sd !== fresh.sd || S.runs !== fresh.runs;
+}
+function numbersEdited() {
+  return scenarioCount() > 0 || modelEdits();
+}
+function isStartView() {
+  // Picks or scores on games ESPN has since finalized no longer show, but Start over still clears them.
+  return !numbersEdited() && !S.p.some(pick => pick >= 0) && !S.sc.some(Boolean) && watchScope === 'all' && cutPreference === undefined && !sharedHash() && !show;
 }
 function effectiveGame(i) {
   const score = official[i] ?? S.sc[i];
@@ -1995,23 +2022,27 @@ function scenarioCount() {
   return S.p.filter((pick,i) => pick >= 0 && !official[i]).length;
 }
 
+function renderStartOver() {
+  $('startOver').disabled = isStartView() && !actualUndo;
+}
+
 function renderScenarioBar() {
-  const count = scenarioCount(), bar = $('scenario-bar');
-  if (count) actualUndo = null;
+  const count = scenarioCount(), bar = $('scenario-bar'), edited = numbersEdited(), model = modelEdits();
+  if (edited) actualUndo = null;
   if (!actualUndo) clearTimeout(actualUndoTimer);
   if (!count) scenarioOrigin = null;
-  const undoing = Boolean(actualUndo), visible = count > 0 || undoing;
+  const undoing = Boolean(actualUndo), visible = edited || undoing;
   const focused = bar.contains(document.activeElement);
   bar.hidden = !visible;
   document.documentElement.classList.toggle('has-scenario', visible);
   const games = `${count} ${count === 1 ? 'game' : 'games'}`;
-  $('scenario-text').textContent = undoing ? 'Showing actual results'
-    : scenarioOrigin === 'saved' ? `Your saved picks are on · ${games}`
-    : scenarioOrigin === 'shared' ? `Shared scenario is on · ${games}`
-    : `Your picks are on · ${games}`;
-  $('scenario-keep').hidden = undoing || scenarioOrigin !== 'saved';
-  $('show-actual').hidden = undoing;
+  $('scenario-text').textContent = undoing ? 'Back to actual results'
+    : !count ? 'Custom model settings are on'
+    : (scenarioOrigin === 'shared' ? `Shared scenario is on · ${games}` : `Your picks are on · ${games}`) +
+      (model ? ' · custom model' : '');
+  $('start-over-bar').hidden = undoing;
   $('actual-undo').hidden = !undoing;
+  renderStartOver();
   if (focused && !visible) $('score-team').focus({preventScroll:true});
 }
 
@@ -2420,8 +2451,8 @@ function noteVisit(r) {
 }
 
 try {
-  if (location.hash.startsWith('#s=')) { decode(location.hash.slice(3)); scenarioOrigin = 'shared'; }
-  else if (localStorage.getItem('swad2026-v1')) { load(JSON.parse(localStorage.getItem('swad2026-v1'))); scenarioOrigin = 'saved'; }
+  if (sharedHash()) { decode(location.hash.slice(3)); scenarioOrigin = 'shared'; }
+  else restoreView(JSON.parse(localStorage.getItem('swad2026-v1')));
 } catch {}
 
 $('team').innerHTML = T.map((t,i) => `<option value="${i}">${esc(displayName(t.name))}</option>`).join('');
@@ -2445,11 +2476,7 @@ $('favorites').onclick = () => {
     effectiveGame(i).pick === -1 ? [[i,mean[0] >= mean[1] ? 0 : 1]] : []);
   changePicks(choices);
 };
-$('showScores').onclick = () => {
-  show = !show;
-  $('showScores').textContent = show ? 'Hide all score inputs' : 'Show all score inputs';
-  $('games').querySelectorAll('.score-editor').forEach(editor => { editor.open = show; });
-};
+$('showScores').onclick = () => { setScoreInputs(!show); renderStartOver(); };
 $('exact').onclick = () => { S.mode = 'exact'; resortGames = true; keepPathUndo(); refresh(); };
 $('sim').onclick = () => { S.mode = 'sim'; resortGames = true; keepPathUndo(); refresh(); };
 function setSim() {
@@ -2519,31 +2546,50 @@ $('qualification-body').addEventListener('click', event => {
   if (!route) return;
   changePicks([...route.own,...(route.help ?? [])],true);
 });
-$('show-actual').onclick = () => {
-  const pickBaseline = S.sc.some(Boolean) ? null : comparisonBeforePick();
-  actualUndo = {p:S.p.slice(), sc:S.sc.map(score => score && score.slice())};
-  S.p.fill(-1);
-  S.sc.fill(null);
+function setScoreInputs(open) {
+  show = open;
+  $('showScores').textContent = show ? 'Hide all score inputs' : 'Show all score inputs';
+  $('games').querySelectorAll('.score-editor').forEach(editor => { editor.open = show; });
+}
+// Start over keeps the viewed team and model and returns everything else to the opening view.
+function startOver() {
+  if (isStartView()) return;
+  const undo = {p:S.p.slice(), sc:S.sc.map(score => score && score.slice()), ratings:S.ratings.slice(),
+    sd:S.sd, runs:S.runs, watchScope, cutPreference, show, hash:sharedHash() ? location.hash : '', origin:scenarioOrigin};
+  const fresh = initialState();
+  Object.assign(S, {p:fresh.p, sc:fresh.sc, ratings:fresh.ratings, sd:fresh.sd, runs:fresh.runs});
+  watchScope = 'all';
+  cutPreference = undefined;
+  setScoreInputs(false);
+  if (undo.hash) setHash('');
   scenarioOrigin = null;
   pathFeedback();
-  refresh({pickBaseline});
-  clearTimeout(actualUndoTimer);
-  actualUndoTimer = setTimeout(() => { actualUndo = null; renderScenarioBar(); }, 10000);
-  $('actual-undo').focus({preventScroll:true});
-};
-$('actual-undo').onclick = () => {
-  if (!actualUndo) return;
-  const pickBaseline = actualUndo.sc.some(Boolean) ? null : comparisonBeforePick();
-  S.p = actualUndo.p;
-  S.sc = actualUndo.sc;
-  actualUndo = null;
-  refresh({pickBaseline});
-  $('show-actual').focus({preventScroll:true});
-};
-$('scenario-keep').onclick = () => {
-  scenarioOrigin = null;
+  resortGames = true;
+  renderData();
+  // Back on actual results, so no "after your picks" change badge.
+  refresh();
+  actualUndo = undo;
   renderScenarioBar();
-  $('show-actual').focus({preventScroll:true});
+  window.scrollTo({top:0});
+  clearTimeout(actualUndoTimer);
+  actualUndoTimer = setTimeout(() => { actualUndo = null; renderScenarioBar(); }, 3000);
+  $('actual-undo').focus({preventScroll:true});
+}
+$('startOver').onclick = $('start-over-bar').onclick = startOver;
+$('actual-undo').onclick = () => {
+  const undo = actualUndo;
+  if (!undo) return;
+  const pickBaseline = undo.sc.some(Boolean) ? null : comparisonBeforePick();
+  Object.assign(S, {p:undo.p, sc:undo.sc, ratings:undo.ratings, sd:undo.sd, runs:undo.runs});
+  watchScope = undo.watchScope;
+  cutPreference = undo.cutPreference;
+  setScoreInputs(undo.show);
+  if (undo.hash) setHash(undo.hash);
+  scenarioOrigin = undo.origin;
+  actualUndo = null;
+  renderData();
+  refresh({pickBaseline});
+  $('start-over-bar').focus({preventScroll:true});
 };
 $('undo-path').onclick = () => {
   if (!pathUndo) return;
@@ -2562,12 +2608,14 @@ $('playoff-cut').addEventListener('click', event => {
   if (!mode) return;
   cutPreference = mode;
   renderCutLine();
+  renderStartOver();
 });
 $('matchup-picks').addEventListener('click', event => {
   const scope = event.target.closest('[data-watch]')?.dataset.watch;
   if (!scope || !result) return;
   watchScope = scope;
   renderGameOdds();
+  renderStartOver();
 });
 const navButtons = [...document.querySelectorAll('.section-nav [data-jump]')];
 const navSections = navButtons.map(button => $(button.dataset.jump));

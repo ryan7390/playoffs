@@ -159,13 +159,33 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#share")).to_be_enabled()
     assert page.evaluate("S.p") == previous_picks
     expect(page.locator("#scenario-text")).to_have_text("Your picks are on · 1 game")
-    page.locator("#show-actual").tap()
-    expect(page.locator("#scenario-text")).to_have_text("Showing actual results")
+    # Start over clears picks, ratings and filters but keeps the viewed team and model.
+    expect(page.locator("#startOver")).to_be_enabled()
+    page.locator("#dataedit [data-rating='0']").fill("140")
+    page.locator("#dataedit [data-rating='0']").dispatch_event("change")
+    expect(page.locator("#scenario-text")).to_have_text("Your picks are on · 1 game · custom model")
+    page.locator("#start-over-bar").tap()
+    expect(page.locator("#scenario-text")).to_have_text("Back to actual results")
     expect(page.locator("#actual-undo")).to_be_focused()
     expect(page.locator(".display-number")).to_have_text("23.2%")
-    assert page.evaluate("S.p.every(v => v === -1)")
+    expect(page.locator("#score-change")).to_be_hidden()
+    assert page.evaluate("S.p.every(v => v === -1) && S.ratings[0] === baseRatings[0] && watchScope === 'all'")
+    assert page.evaluate("S.team") == 7
     page.locator("#actual-undo").tap()
+    expect(page.locator("#scenario-text")).to_have_text("Your picks are on · 1 game · custom model")
+    assert page.evaluate("S.p") == previous_picks
+    assert page.evaluate("S.ratings[0]") == 140
+    assert page.evaluate("watchScope") == "week"
+    page.locator("#resetRatings").tap()
     expect(page.locator("#scenario-text")).to_have_text("Your picks are on · 1 game")
+    # The header button does the same, and its Undo disappears after three seconds.
+    page.locator("#startOver").tap()
+    expect(page.locator("#scenario-text")).to_have_text("Back to actual results")
+    expect(page.locator("#scenario-bar")).to_be_hidden(timeout=5000)
+    expect(page.locator("#startOver")).to_be_disabled()
+    page.locator('[data-watch="week"]').tap()
+    expect(page.locator("#startOver")).to_be_enabled()
+    page.locator(f"#game0 [data-p='0,0']").tap()
     assert page.evaluate("S.p") == previous_picks
     page.locator("#shareGraphic").tap()
     page.locator("#share").tap()
@@ -177,15 +197,23 @@ def smoke(browser, site, artifacts=None):
     restored.goto(link)
     expect(restored.locator("#game0 [data-p='0,0']")).to_have_attribute("aria-pressed", "true")
     expect(restored.locator("#scenario-text")).to_have_text("Shared scenario is on · 1 game")
+    # Start over drops the shared link, so a reload opens on actual results.
+    restored.locator("#start-over-bar").click()
+    assert "#s=" not in restored.url
+    restored.reload()
+    expect(restored.locator("#scenario-bar")).to_be_hidden()
     restored.close()
+    # A return visit opens on actual results for the team and model last viewed.
+    page.locator("#team").select_option("6")
+    expect(page.locator("#score-team")).to_have_text("Team Jim")
     saved = context.new_page()
     saved.goto(site)
-    expect(saved.locator("#scenario-text")).to_have_text("Your saved picks are on · 1 game")
-    expect(saved.locator("#scenario-bar")).to_be_in_viewport()
-    saved.locator("#scenario-keep").tap()
-    expect(saved.locator("#scenario-text")).to_have_text("Your picks are on · 1 game")
-    expect(saved.locator("#show-actual")).to_be_focused()
+    expect(saved.locator("#score-team")).to_have_text("Team Jim")
+    expect(saved.locator("#scenario-bar")).to_be_hidden()
+    assert saved.evaluate("S.p.every(v => v === -1)")
     saved.close()
+    page.locator("#team").select_option("7")
+    expect(page.locator("#score-team")).to_have_text("Team I")
 
     page.locator("#shareGraphic").tap()
     expect(page.locator("#sendGraphic")).to_be_visible()
