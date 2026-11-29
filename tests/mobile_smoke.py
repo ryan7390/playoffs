@@ -39,6 +39,10 @@ def smoke(browser, site, artifacts=None):
     assert abs(nav.bounding_box()["y"] + nav.bounding_box()["height"] - 800) < 1
     expect(page.locator("#next-game")).to_be_in_viewport()
     expect(page.locator("#score-source")).to_contain_text("Week 11 baseline")
+    expect(page.locator("#score-team")).to_have_text("Team I")
+    expect(page.locator("#team option:checked")).to_have_text("Team I")
+    expect(page.locator("#next-game .next-lean")).to_have_text("Team I over Moore Bears")
+    expect(page.locator("#score-detail")).to_have_text("7,600 of 32,768 equally weighted outcomes")
     expect(page.locator("#rooting > .root-grid > .root-card")).to_have_count(3)
     expect(page.locator("#qualification-body")).to_contain_text("one set of results that guarantees a spot")
     expect(page.locator("#cut-source")).to_contain_text("Week 11 baseline")

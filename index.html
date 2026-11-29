@@ -722,7 +722,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
           </div>
           <div class="score-side">
             <small>First-round bye</small><strong id="score-bye">—</strong>
-            <small>ESPN · Week 11</small><b id="score-espn">—</b>
+            <small>ESPN odds · Week 11</small><b id="score-espn">—</b>
           </div>
         </div>
         <div class="score-meta">
@@ -1188,7 +1188,10 @@ const scoreOK = x => Array.isArray(x) && x.length === 2 &&
   x.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 500);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = x => Number(x).toFixed(2);
-const text = i => esc(T[i].short);
+// Very short names such as "I" read as words in sentences, so prefix them.
+const displayName = name => name.length <= 2 ? 'Team ' + name : name;
+const teamName = i => displayName(T[i].short);
+const text = i => esc(teamName(i));
 const initialState = () => ({team:7, mode:'exact', p:G.map(() => -1), sc:G.map(() => null),
   ratings:baseRatings.slice(), sd:24, runs:10000});
 let S = initialState(), feed = null, official = G.map(() => null);
@@ -1361,7 +1364,7 @@ function updateGames() {
       buttons[j].disabled = Boolean(score);
     });
     const live = feed?.currentWeek === w ? feed.games[i] : null;
-    const pickLabel = !score && pick >= 0 ? 'Your pick · ' + (pick === 2 ? 'Tie' : T[pick === 0 ? a : b].short) : '';
+    const pickLabel = !score && pick >= 0 ? 'Your pick · ' + (pick === 2 ? 'Tie' : teamName(pick === 0 ? a : b)) : '';
     const liveLabel = live ? `ESPN live · ${live.scores.map(v => v == null ? '—' : fmt(v)).join(' – ')}` +
         (live.projected.some(v => v != null) ? ` · Projected ${live.projected.map(v => v == null ? '—' : fmt(v)).join(' – ')}` : '')
       : !feed && i === 3 ? 'Nov 28 snapshot · 45.0 – 59.7 (not final)' : '';
@@ -1564,10 +1567,10 @@ function cutCaption(view) {
 function cutGapText(view) {
   const {rival,gap,team,selected,finals} = view;
   if (selected === 'tie') return 'Record and points-for are tied across the cutoff. The next league tiebreaker decides the spot.';
-  if (finals === G.length) return `${T[team].short} finished ${seedLabel(view.table,team)} in the regular season.`;
+  if (finals === G.length) return `${teamName(team)} finished ${seedLabel(view.table,team)} in the regular season.`;
   return gap <= 0
-    ? `If your records end tied, outscore ${T[rival].short} by at least ${fmt((1-gap)/100)} points from this snapshot to pass on PF.`
-    : `If the records end tied, your current PF lead over ${T[rival].short} is ${fmt(gap/100)} points.`;
+    ? `If your records end tied, outscore ${teamName(rival)} by at least ${fmt((1-gap)/100)} points from this snapshot to pass on PF.`
+    : `If the records end tied, your current PF lead over ${teamName(rival)} is ${fmt(gap/100)} points.`;
 }
 
 function renderCutLine(previous) {
@@ -1585,7 +1588,7 @@ function renderCutLine(previous) {
     (previous.position[i] === 'out' && position[i] === 'in') ||
     (previous.position[i] === 'in' && position[i] === 'out')) : [];
   $('cut-announcement').textContent = crossings.map(i =>
-    T[i].short + (position[i] === 'in' ? ' moved above the cut line.' : ' moved below the cut line.')).join(' ');
+    teamName(i) + (position[i] === 'in' ? ' moved above the cut line.' : ' moved below the cut line.')).join(' ');
   $('cut-content').innerHTML = `<ul class="cut-list">${rows.map(i => {
     const divider = i === boundary ? `<li class="cut-divider">${view.tied ? 'Cut line · tiebreak unresolved' : 'Sixth-seed cut line'}</li>` : '';
     const highlighted = i === S.team ? ' is-selected' : '';
@@ -1622,10 +1625,10 @@ function renderScoreSource() {
 
 function renderScoreboard(change) {
   const r = result, team = S.team, status = r?.statuses[team];
-  const model = S.mode === 'exact' ? 'Exact outcome share' : 'Simulated playoff chance';
+  const model = S.mode === 'exact' ? 'Makes the playoffs in' : 'Simulated playoff chance';
   shownTeam = team;
   shownMode = S.mode;
-  $('score-team').textContent = T[team].short;
+  $('score-team').textContent = teamName(team);
   $('score-team').previousElementSibling.style.setProperty('--team-tone',T[team].c);
   $('score-model').textContent = model;
   $('score-status').textContent = status ?? '';
@@ -1640,8 +1643,9 @@ function renderScoreboard(change) {
   const track = $('score-track');
   track.firstElementChild.style.width = (r ? 100*r.playMax[team]/r.count : 0) + '%';
   track.lastElementChild.style.width = (r ? 100*r.play[team]/r.count : 0) + '%';
-  const detail = r && r.play[team] !== r.playMax[team] ? 'Range reflects unresolved PF tiebreaks.'
-    : r && S.mode === 'exact' ? `${r.play[team].toLocaleString()} of ${r.count.toLocaleString()} scenarios qualify` : '';
+  const detail = r && r.play[team] !== r.playMax[team] ? 'Range covers points-for ties at the cutoff.'
+    : r && S.mode === 'exact' ? `${r.play[team].toLocaleString()} of ${r.count.toLocaleString()} equally weighted outcomes`
+    : r ? `${r.count.toLocaleString()} simulations` : '';
   $('score-detail').textContent = detail;
   $('score-detail').hidden = !detail;
   $('score-bye').textContent = r ? percent(r.bye[team],r.byeMax[team],r.count) : '—';
@@ -1663,8 +1667,8 @@ function renderScoreboard(change) {
     const {w,a,b} = G[edge.i];
     const [favored,opponent] = edge.side === 0 ? [a,b] : [b,a];
     next.dataset.jump = 'game'+edge.i;
-    next.querySelector('.next-week').textContent = `Next game to watch · W${w}`;
-    next.querySelector('.next-lean').textContent = T[favored].short + ' over ' + T[opponent].short;
+    next.querySelector('.next-week').textContent = `Next game to watch · Week ${w}`;
+    next.querySelector('.next-lean').textContent = teamName(favored) + ' over ' + teamName(opponent);
     next.querySelector('.delta').textContent = edge.swing.toFixed(1)+' pp swing';
   }
   next.disabled = !edge;
@@ -1684,7 +1688,7 @@ function drawUI(change) {
   renderQualification();
   renderRooting();
 
-  $('teamtitle').textContent = T[m].short+' · scenario details';
+  $('teamtitle').textContent = teamName(m)+' · scenario details';
   const winRows = R.by.map(([total,lo,hi],j) => ({total,lo,hi,w:j/2})).filter(row => row.total);
   $('outlook').innerHTML = `<div class="row"><small>${S.mode === 'sim' ? 'Seed range observed in simulations' : 'Seed range in exact model'}</small><b>#${R.min[m]}–#${R.max[m]}</b></div>
     <div class="row"><small>Record-only qualifying range</small><b>${esc(percent(...R.recordBounds,n))}</b></div>
@@ -1756,13 +1760,13 @@ function scenarioUrl() {
 function summary() {
   const r = result, m = S.team;
   const heading = S.mode === 'exact' ? 'Exact outcome share' : 'Simulated playoff chance';
-  return [`SWAD Playoff Machine · ${T[m].short}`,
+  return [`SWAD Playoff Machine · ${teamName(m)}`,
     `${heading}: ${percent(r.play[m],r.playMax[m],r.count)} · Bye: ${percent(r.bye[m],r.byeMax[m],r.count)}`,
     ...G.flatMap(({w,a,b},i) => {
       const {pick,score} = effectiveGame(i);
       if (pick < 0) return [];
-      const outcome = pick === 2 ? `${T[a].short} ties ${T[b].short}` :
-        `${T[pick === 0 ? a : b].short} beats ${T[pick === 0 ? b : a].short}`;
+      const outcome = pick === 2 ? `${teamName(a)} ties ${teamName(b)}` :
+        `${teamName(pick === 0 ? a : b)} beats ${teamName(pick === 0 ? b : a)}`;
       return [`W${w}: ${outcome}${score ? ' ('+score.map(fmt).join('–')+')' : ''}`];
     })].join('\n');
 }
@@ -1829,14 +1833,14 @@ function drawGraphic(canvas, kind, snapshot) {
       rect(57,y,1086,69,team === m ? '#254044' : '#152630');
       rect(57,y,4,69,team === m ? accent : T[team].c);
       label(seedLabel(cut.table,team),75,y+44,28,accent,800,mono,112);
-      label(T[team].short,197,y+44,34,ink,800,sans,395);
+      label(teamName(team),197,y+44,34,ink,800,sans,395);
       label(cut.table.records[team],630,y+44,25,ink,700,mono,115);
       label(cutPosition(cut,team),766,y+44,21,muted,700,mono,159);
       label(fmt(cut.table.pf[team]/100)+' PF',938,y+44,22,ink,700,mono,190);
       y += 76;
     }
     const extra = cut.rows.length - rows.length;
-    const selectedLine = `${T[m].short} · ${seedLabel(cut.table,m)} in this snapshot` +
+    const selectedLine = `${teamName(m)} · ${seedLabel(cut.table,m)} in this snapshot` +
       (extra > 0 ? ` · ${extra} more ${extra === 1 ? 'team' : 'teams'} in the full cut line` : '');
     label(selectedLine,57,596,23,muted,700,mono);
     label(cut.stale ? `Last available snapshot · ${source}` : source,57,634,20,muted,650,mono);
@@ -1855,7 +1859,7 @@ function drawGraphic(canvas, kind, snapshot) {
       label(round.toUpperCase(),x+25,top+37,21,muted,700,mono);
       slots.forEach(({rank,team},i) => {
         label('#'+(rank+1),x+25,top+89+68*i,28,accent,800,mono);
-        label(team == null ? 'Tiebreak unresolved' : T[team].short,x+100,top+89+68*i,35,ink,800,sans,405);
+        label(team == null ? 'Tiebreak unresolved' : teamName(team),x+100,top+89+68*i,35,ink,800,sans,405);
         if (i === 0 && slots.length > 1) rect(x+24,top+110,483,1,'#405b69');
       });
     });
@@ -1866,7 +1870,7 @@ function drawGraphic(canvas, kind, snapshot) {
 
   if (kind === 'rooting') {
     label(rootingWeek ? `Week ${rootingWeek} rooting guide` : 'Rooting guide',55,147,62,ink,850);
-    label(`${T[m].short} · ${model}`,57,193,24,accent,700,sans);
+    label(`${teamName(m)} · ${model}`,57,193,24,accent,700,sans);
     if (rooting.length === 0) label('All matchups in this view are locked.',57,302,36,ink,800);
     rooting.forEach((edge,j) => {
       const game = G[edge.i], y = 218 + 125*j;
@@ -1877,7 +1881,7 @@ function drawGraphic(canvas, kind, snapshot) {
       label(edge.side < 0 ? 'No clear edge' : `+${edge.swing.toFixed(1)} pp`,926,y+33,22,accent,800,mono,193);
       options.forEach(([team,[total,lo,hi]],i) => {
         const x = i ? 619 : 81, color = i || edge.side < 0 ? ink : accent;
-        label(`Win by ${T[team].short}`,x,y+62,24,muted,650,sans,475);
+        label(`Win by ${teamName(team)}`,x,y+62,24,muted,650,sans,475);
         label(pct(lo,hi,total),x,y+99,34,color,850,sans,480);
       });
     });
@@ -1886,7 +1890,7 @@ function drawGraphic(canvas, kind, snapshot) {
   }
 
   const n = r.count;
-  label(T[m].short,55,157,62,ink,850);
+  label(teamName(m),55,157,62,ink,850);
   label(model.toUpperCase(),57,215,21,muted,700,mono);
   label(pct(r.play[m],r.playMax[m],n),50,379,146,accent,850,sans,690);
   rect(57,402,650,10,'#344955');
@@ -1911,7 +1915,7 @@ function drawGraphic(canvas, kind, snapshot) {
     const options = [[game.a,edge.a],[game.b,edge.b]];
     if (edge.side === 1) options.reverse();
     options.forEach(([team,[total,lo,hi]],i) => {
-      label(`Win by ${T[team].short} · ${pct(lo,hi,total)}`,81+i*420,544,31,i ? ink : accent,800,sans,395);
+      label(`Win by ${teamName(team)} · ${pct(lo,hi,total)}`,81+i*420,544,31,i ? ink : accent,800,sans,395);
     });
     label(`+${edge.swing.toFixed(1)} pp`,954,544,31,accent,800,mono,162);
   } else {
@@ -2053,7 +2057,7 @@ try {
   else if (localStorage.getItem('swad2026-v1')) load(JSON.parse(localStorage.getItem('swad2026-v1')));
 } catch {}
 
-$('team').innerHTML = T.map((t,i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
+$('team').innerHTML = T.map((t,i) => `<option value="${i}">${esc(displayName(t.name))}</option>`).join('');
 $('team').onchange = e => { S.team = +e.target.value; refresh(); };
 $('winout').onclick = () => teamLock(0);
 $('loseout').onclick = () => teamLock(1);
