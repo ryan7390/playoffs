@@ -1662,7 +1662,7 @@ function renderScoreSource() {
 
 function renderScoreboard(change) {
   const r = result, team = S.team, status = r?.statuses[team];
-  const model = S.mode === 'exact' ? 'Makes the playoffs in' : 'Simulated playoff chance';
+  const model = S.mode === 'exact' ? 'Makes playoffs in' : 'Simulated playoff chance';
   shownTeam = team;
   shownMode = S.mode;
   $('score-team').textContent = teamName(team);
