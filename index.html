@@ -691,6 +691,24 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   .section-nav button {min-height:44px}
 }
 @media print {.section-nav,.panel-heading button,.path-action,.graphic-formats {display:none}}
+
+/* Shown whenever manual picks change the numbers, so a scenario never passes for actual results. */
+.scenario-bar {position:sticky;top:62px;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin:0 0 12px;padding:6px 6px 6px 12px;border:1px solid #6b5a2f;border-radius:10px;background:#3a2f12;color:#ffe2a6;
+  font-size:14px;font-weight:650;line-height:1.25;box-shadow:0 5px 12px #080d14a0}
+.scenario-actions {display:flex;gap:6px;flex:none}
+.scenario-bar button {min-height:44px;padding:6px 12px;background:#2a220c;border-color:#c9a24f;color:#fff1cf;font-size:13px;font-weight:750}
+.scenario-bar button:hover {border-color:var(--amber)}
+@media(min-width:761px) {
+  html.has-scenario [data-section],html.has-scenario .game {scroll-margin-top:126px}
+}
+@media(max-width:760px) {
+  .scenario-bar {position:fixed;inset:auto 0 calc(var(--bottom-nav-space) - 4px);z-index:4;margin:0;border-radius:0;border-width:1px 0 0;
+    padding:6px max(8px,env(safe-area-inset-right,0px)) 6px max(12px,env(safe-area-inset-left,0px));box-shadow:none}
+  html.has-scenario {scroll-padding-bottom:calc(var(--bottom-nav-space) + 56px)}
+  html.has-scenario main.wrap {padding-bottom:calc(var(--bottom-nav-space) + 56px)}
+}
+@media print {.scenario-bar {position:static;box-shadow:none}.scenario-actions {display:none}}
 </style></head><body>
 <header><div class="wrap masthead"><div><div class="eyebrow">SWAD League</div>
 <h1>Playoff Machine<span class="green">.</span></h1></div><span class="tag" id="syncstamp">Checking ESPN…</span></div></header>
@@ -701,6 +719,11 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
     <button type="button" data-jump="watch-games">Watch</button>
     <button type="button" data-jump="matchup-picks">Picks</button>
   </nav>
+  <div id="scenario-bar" class="scenario-bar" role="region" aria-label="Scenario picks" hidden>
+    <span id="scenario-text"></span>
+    <span class="scenario-actions"><button type="button" id="scenario-keep" hidden>Keep</button>
+      <button type="button" id="show-actual">Show actual</button><button type="button" id="actual-undo" hidden>Undo</button></span>
+  </div>
   <div class="toolbar dashboard-toolbar">
     <div class="team-controls"><label for="team">View team</label><select id="team"></select></div><div class="spacer"></div>
     <div class="share-actions"><button id="share" disabled>Share scenario</button><button id="shareGraphic" class="primary" disabled>Share graphic</button></div>
@@ -1196,7 +1219,8 @@ const initialState = () => ({team:7, mode:'exact', p:G.map(() => -1), sc:G.map((
   ratings:baseRatings.slice(), sd:24, runs:10000});
 let S = initialState(), feed = null, official = G.map(() => null);
 let result, worker, version = 0, show = false;
-let pendingPickBaseline, shownTeam, shownMode, pathUndo;
+let pendingPickBaseline, shownTeam, shownMode, pathUndo, pathNote, pathJump = false;
+let scenarioOrigin = null, actualUndo = null, actualUndoTimer = 0;
 const updated = () => feed ? Date.parse(feed.updatedAt) : 0;
 
 function load(o) {
@@ -1214,6 +1238,7 @@ function load(o) {
   next.sd = Number.isFinite(o.sd) && o.sd >= 8 && o.sd <= 60 ? o.sd : next.sd;
   next.runs = o.runs === 30000 ? 30000 : next.runs;
   S = next;
+  actualUndo = null;
   pathFeedback();
 }
 
@@ -1272,6 +1297,7 @@ function refresh({pickBaseline = null, previousCut = null} = {}) {
   $('sd').value = S.sd;
   $('runs').value = S.runs;
   updateGames();
+  renderScenarioBar();
   persist();
 
   function finish({id, result:next, error}) {
@@ -1290,6 +1316,7 @@ function refresh({pickBaseline = null, previousCut = null} = {}) {
     }
     result = next;
     drawUI(pickDelta(pickBaseline,scoreBounds(next),S.mode === 'exact' ? 1 : 0));
+    showPathResult();
     $('shareGraphic').disabled = $('share').disabled = $('copySummary').disabled = false;
     document.querySelectorAll('[data-graphic]').forEach(button => { button.disabled = false; });
   }
@@ -1724,26 +1751,90 @@ function comparisonBeforePick() {
   return result ? scoreBounds(result) : pendingPickBaseline;
 }
 
-function pathFeedback(message = '', undo = null) {
-  pathUndo = undo;
+// Path Undo entries are [game, pick before the path, pick the path applied].
+const pathMessage = count => `Path applied · ${count} matchup ${count === 1 ? 'pick' : 'picks'}`;
+function showPathFeedback(message) {
   $('path-feedback').hidden = !message;
   $('path-message').textContent = message;
-  $('undo-path').hidden = !undo;
+  $('undo-path').hidden = !pathUndo;
+}
+
+function pathFeedback(message = '', undo = null) {
+  pathUndo = undo;
+  pathNote = null;
+  showPathFeedback(message);
+}
+
+// Keep a path's Undo after other changes; its before → after figures no longer apply.
+function keepPathUndo() {
+  pathNote = null;
+  if (pathUndo) showPathFeedback(pathMessage(pathUndo.length));
+}
+
+function showPathResult() {
+  // The new result can resize panels above the path; keep the panel where the jump put it.
+  if (pathJump) {
+    pathJump = false;
+    const panel = $('qualification'), top = panel.getBoundingClientRect().top;
+    if (Math.abs(top - parseFloat(getComputedStyle(panel).scrollMarginTop)) > 4) panel.scrollIntoView({block:'start'});
+  }
+  if (!pathNote || pathNote.team !== S.team || pathNote.mode !== S.mode || !pathNote.before) return;
+  const [lo,hi,n] = pathNote.before;
+  showPathFeedback(`${pathMessage(pathNote.count)} · ${percent(lo,hi,n)} → ${percent(...scoreBounds(result))}`);
+  pathNote = null;
+}
+
+// Any manual edit ends the "saved" or "shared" wording and the Show actual Undo.
+function noteEdit() {
+  scenarioOrigin = null;
+  actualUndo = null;
+  if (pathUndo) keepPathUndo();
+  else pathFeedback();
 }
 
 function changePicks(choices, isPath = false) {
   const changes = choices.filter(([i,pick]) => editable(i) && S.p[i] !== pick);
   if (!changes.length) return;
   const pickBaseline = comparisonBeforePick();
-  const undo = isPath ? changes.map(([i]) => [i,S.p[i]]) : null;
+  const undo = isPath ? changes.map(([i,pick]) => [i,S.p[i],pick]) : null;
   for (const [i,pick] of changes) S.p[i] = pick;
   if (undo) {
-    pathFeedback(`Path applied · ${changes.length} matchup ${changes.length === 1 ? 'pick' : 'picks'}`, undo);
+    scenarioOrigin = null;
+    actualUndo = null;
+    pathFeedback(pathMessage(changes.length), undo);
+    pathNote = {count:changes.length, before:pickBaseline, team:S.team, mode:S.mode};
+    // Render first so the jump accounts for the scenario bar that may have just appeared.
+    refresh({pickBaseline});
     jumpTo($('qualification'),$('undo-path'));
-  } else {
-    pathFeedback();
+    pathJump = true;
+    return;
   }
+  noteEdit();
   refresh({pickBaseline});
+}
+
+function scenarioCount() {
+  return S.p.filter((pick,i) => pick >= 0 && !official[i]).length;
+}
+
+function renderScenarioBar() {
+  const count = scenarioCount(), bar = $('scenario-bar');
+  if (count) actualUndo = null;
+  if (!actualUndo) clearTimeout(actualUndoTimer);
+  if (!count) scenarioOrigin = null;
+  const undoing = Boolean(actualUndo), visible = count > 0 || undoing;
+  const focused = bar.contains(document.activeElement);
+  bar.hidden = !visible;
+  document.documentElement.classList.toggle('has-scenario', visible);
+  const games = `${count} ${count === 1 ? 'game' : 'games'}`;
+  $('scenario-text').textContent = undoing ? 'Showing actual results'
+    : scenarioOrigin === 'saved' ? `Your saved picks are on · ${games}`
+    : scenarioOrigin === 'shared' ? `Shared scenario is on · ${games}`
+    : `Your picks are on · ${games}`;
+  $('scenario-keep').hidden = undoing || scenarioOrigin !== 'saved';
+  $('show-actual').hidden = undoing;
+  $('actual-undo').hidden = !undoing;
+  if (focused && !visible) $('score-team').focus({preventScroll:true});
 }
 
 function choose(i,p) {
@@ -1760,14 +1851,17 @@ function scenarioUrl() {
 function summary() {
   const r = result, m = S.team;
   const heading = S.mode === 'exact' ? 'Exact outcome share' : 'Simulated playoff chance';
+  const picks = scenarioCount();
   return [`SWAD Playoff Machine · ${teamName(m)}`,
     `${heading}: ${percent(r.play[m],r.playMax[m],r.count)} · Bye: ${percent(r.bye[m],r.byeMax[m],r.count)}`,
+    ...(picks ? [`Scenario with my picks (${picks} ${picks === 1 ? 'game' : 'games'}), not actual results.`] : []),
     ...G.flatMap(({w,a,b},i) => {
       const {pick,score} = effectiveGame(i);
       if (pick < 0) return [];
       const outcome = pick === 2 ? `${teamName(a)} ties ${teamName(b)}` :
         `${teamName(pick === 0 ? a : b)} beats ${teamName(pick === 0 ? b : a)}`;
-      return [`W${w}: ${outcome}${score ? ' ('+score.map(fmt).join('–')+')' : ''}`];
+      const mine = official[i] ? '' : score ? ' · my score' : ' · my pick';
+      return [`W${w}: ${outcome}${score ? ' ('+score.map(fmt).join('–')+')' : ''}${mine}`];
     })].join('\n');
 }
 async function copy(value) {
@@ -1790,7 +1884,7 @@ const graphicFormats = {
 
 function drawGraphic(canvas, kind, snapshot) {
   const c = canvas.getContext('2d');
-  const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs} = snapshot;
+  const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs,picks} = snapshot;
   const {accent} = graphicFormats[kind];
   const ink = '#effbf9', muted = '#a5c0c7';
   const mono = 'ui-monospace, Menlo, Consolas, monospace';
@@ -1812,7 +1906,16 @@ function drawGraphic(canvas, kind, snapshot) {
   for (let x = 0; x < 1200; x += 32) {
     c.beginPath(); c.moveTo(x,0); c.lineTo(x,675); c.stroke();
   }
-  rect(0,0,1200,8,accent);
+  // The bubble race uses official or live standings only, so it never carries the scenario tag.
+  const scenario = picks > 0 && kind !== 'bubble';
+  rect(0,0,1200,8,scenario ? '#ffd080' : accent);
+  if (scenario) {
+    const tag = `SCENARIO · ${picks} ${picks === 1 ? 'PICK' : 'PICKS'}`;
+    c.font = `800 30px ${sans}`;
+    const width = c.measureText(tag).width + 36;
+    rect(1144 - width,40,width,50,'#ffd080');
+    label(tag,1162 - width,76,30,'#1c1606',800);
+  }
   rect(56,55,18,18,kind === 'bubble' || kind === 'bracket' ? accent : T[m].c);
   label('SWAD PLAYOFF MACHINE', 90, 72, 22, muted, 700, mono);
 
@@ -1973,6 +2076,7 @@ function openGraphic(kind) {
     return [`W${w} ${outcome}`];
   });
   graphicSnapshot = {r:result, team:S.team, mode:S.mode, cut:cutView(), source, selected, inputs:scoreInputLabel(),
+    picks:scenarioCount(),
     bracket:result ? projectedStandings() : null, rooting:result ? watchGames().slice(0,3) : [],
     rootingWeek:result && watchScope === 'week' ? weekToWatch() : null};
   $('graphicFormats').querySelectorAll('[data-format]').forEach(button => {
@@ -2047,18 +2151,18 @@ async function syncFeed() {
     feed = next;
     official = next.games.map(g => g.final ? g.scores : null);
     showFeed(false);
-    if (changed) refresh({previousCut});
+    if (changed) { keepPathUndo(); refresh({previousCut}); }
     else renderCutLine();
   } catch { showFeed(true); renderCutLine(); }
 }
 
 try {
-  if (location.hash.startsWith('#s=')) decode(location.hash.slice(3));
-  else if (localStorage.getItem('swad2026-v1')) load(JSON.parse(localStorage.getItem('swad2026-v1')));
+  if (location.hash.startsWith('#s=')) { decode(location.hash.slice(3)); scenarioOrigin = 'shared'; }
+  else if (localStorage.getItem('swad2026-v1')) { load(JSON.parse(localStorage.getItem('swad2026-v1'))); scenarioOrigin = 'saved'; }
 } catch {}
 
 $('team').innerHTML = T.map((t,i) => `<option value="${i}">${esc(displayName(t.name))}</option>`).join('');
-$('team').onchange = e => { S.team = +e.target.value; refresh(); };
+$('team').onchange = e => { S.team = +e.target.value; keepPathUndo(); refresh(); };
 $('winout').onclick = () => teamLock(0);
 $('loseout').onclick = () => teamLock(1);
 $('clearteam').onclick = () => teamLock(-1);
@@ -2068,6 +2172,8 @@ $('reset').onclick = () => {
   const pickBaseline = hasScores ? null : comparisonBeforePick();
   S.p.fill(-1);
   S.sc.fill(null);
+  scenarioOrigin = null;
+  actualUndo = null;
   pathFeedback();
   refresh({pickBaseline});
 };
@@ -2081,8 +2187,8 @@ $('showScores').onclick = () => {
   $('showScores').textContent = show ? 'Hide all score inputs' : 'Show all score inputs';
   $('games').querySelectorAll('.score-editor').forEach(editor => { editor.open = show; });
 };
-$('exact').onclick = () => { S.mode = 'exact'; refresh(); };
-$('sim').onclick = () => { S.mode = 'sim'; refresh(); };
+$('exact').onclick = () => { S.mode = 'exact'; keepPathUndo(); refresh(); };
+$('sim').onclick = () => { S.mode = 'sim'; keepPathUndo(); refresh(); };
 function setSim() {
   const input = $('sd').valueAsNumber;
   S.sd = Number.isFinite(input) ? Math.max(8, Math.min(60,input)) : 24;
@@ -2120,7 +2226,7 @@ $('games').onclick = e => {
     S.p[i] = -1;
     for (const prefix of ['a','b']) $(prefix+i).value = '';
   }
-  pathFeedback();
+  noteEdit();
   refresh();
 };
 $('dataedit').onchange = e => {
@@ -2134,7 +2240,7 @@ $('resetRatings').onclick = () => { S.ratings = baseRatings.slice(); renderData(
 $('copyCode').onclick = () => copy(encode());
 $('copySummary').onclick = () => copy(summary());
 $('loadCode').onclick = () => {
-  try { decode($('code').value); renderData(); refresh(); update('Scenario loaded.'); }
+  try { decode($('code').value); scenarioOrigin = 'shared'; renderData(); refresh(); update('Scenario loaded.'); }
   catch { update('Invalid scenario code.'); }
 };
 $('share').onclick = async () => {
@@ -2150,10 +2256,40 @@ $('qualification-body').addEventListener('click', event => {
   if (!route) return;
   changePicks([...route.own,...(route.help ?? [])],true);
 });
+$('show-actual').onclick = () => {
+  const pickBaseline = S.sc.some(Boolean) ? null : comparisonBeforePick();
+  actualUndo = {p:S.p.slice(), sc:S.sc.map(score => score && score.slice())};
+  S.p.fill(-1);
+  S.sc.fill(null);
+  scenarioOrigin = null;
+  pathFeedback();
+  refresh({pickBaseline});
+  clearTimeout(actualUndoTimer);
+  actualUndoTimer = setTimeout(() => { actualUndo = null; renderScenarioBar(); }, 10000);
+  $('actual-undo').focus({preventScroll:true});
+};
+$('actual-undo').onclick = () => {
+  if (!actualUndo) return;
+  const pickBaseline = actualUndo.sc.some(Boolean) ? null : comparisonBeforePick();
+  S.p = actualUndo.p;
+  S.sc = actualUndo.sc;
+  actualUndo = null;
+  refresh({pickBaseline});
+  $('show-actual').focus({preventScroll:true});
+};
+$('scenario-keep').onclick = () => {
+  scenarioOrigin = null;
+  renderScenarioBar();
+  $('show-actual').focus({preventScroll:true});
+};
 $('undo-path').onclick = () => {
   if (!pathUndo) return;
   const pickBaseline = comparisonBeforePick();
-  for (const [i,pick] of pathUndo) S.p[i] = pick;
+  for (const [i,previous,applied] of pathUndo) {
+    if (S.p[i] === applied && !S.sc[i]) S.p[i] = previous;
+  }
+  scenarioOrigin = null;
+  actualUndo = null;
   $('qualification').querySelector('h2').focus({preventScroll:true});
   pathFeedback('Path undone · previous picks restored');
   refresh({pickBaseline});
@@ -2212,7 +2348,7 @@ document.querySelector('main').addEventListener('click', event => {
 
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#s=')) return;
-  try { decode(location.hash.slice(3)); renderData(); refresh(); }
+  try { decode(location.hash.slice(3)); scenarioOrigin = 'shared'; renderData(); refresh(); }
   catch { update('Invalid shared scenario.'); }
 });
 buildGames();

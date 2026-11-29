@@ -20,7 +20,13 @@ def smoke(browser, site, artifacts=None):
         };
         window.allowFileShare = true;
         navigator.canShare = data => window.allowFileShare && data.files?.[0]?.type === 'image/png';
-        navigator.share = data => { window.shared = data; return Promise.resolve(); };""")
+        navigator.share = data => { window.shared = data; return Promise.resolve(); };
+        window.canvasText = [];
+        const realFillText = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function(text, ...rest) {
+            window.canvasText.push(String(text));
+            return realFillText.call(this, text, ...rest);
+        };""")
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -68,11 +74,34 @@ def smoke(browser, site, artifacts=None):
     expect(undo).to_be_focused()
     expect(page.locator("#score-source")).to_contain_text("Your picks")
     expect(page.locator("#score-change")).to_contain_text("+76.8 pp")
+    expect(page.locator("#path-message")).to_have_text("Path applied · 6 matchup picks · 23.2% → 100.0%")
+    expect(page.locator("#scenario-text")).to_have_text("Your picks are on · 6 games")
+    expect(page.locator("#scenario-bar")).to_be_in_viewport()
     undo.tap()
     expect(page.locator("#path-message")).to_contain_text("previous picks restored")
     expect(page.locator(".display-number")).to_have_text("23.2%")
     expect(page.locator("#score-change")).to_contain_text("−76.8 pp")
     assert page.evaluate("S.p") == before_path
+    expect(page.locator("#scenario-bar")).to_be_hidden()
+
+    # Undo stays available after an unrelated pick and reverts only the path's games.
+    page.get_by_role("button", name="Try this path").tap()
+    expect(page.locator("#qualification-body")).to_contain_text("Playoff spot secured")
+    path_games = page.evaluate("pathUndo.map(([i]) => i)")
+    other = next(i for i in range(15) if i not in path_games)
+    other_pick = page.locator(f"#game{other} [data-p='{other},0']")
+    other_pick.tap()
+    expect(page.locator("#path-message")).to_have_text("Path applied · 6 matchup picks")
+    expect(undo).to_be_visible()
+    undo.tap()
+    expect(page.locator("#path-message")).to_contain_text("previous picks restored")
+    after_undo = page.evaluate("S.p")
+    assert after_undo[other] == 0
+    assert [v for i, v in enumerate(after_undo) if i != other] == [v for i, v in enumerate(before_path) if i != other]
+    other_pick.tap()
+    assert page.evaluate("S.p") == before_path
+    expect(page.locator("#scenario-bar")).to_be_hidden()
+    expect(page.locator("#share")).to_be_enabled()
     page.locator('[data-watch="week"]').tap()
     expect(page.locator("#rooting .root-card .row small")).to_have_text(["Week 12"] * 5)
     page.locator("#rooting .match-jump").first.tap()
@@ -90,16 +119,36 @@ def smoke(browser, site, artifacts=None):
     undo.tap()
     expect(page.locator("#share")).to_be_enabled()
     assert page.evaluate("S.p") == previous_picks
+    expect(page.locator("#scenario-text")).to_have_text("Your picks are on · 1 game")
+    page.locator("#show-actual").tap()
+    expect(page.locator("#scenario-text")).to_have_text("Showing actual results")
+    expect(page.locator("#actual-undo")).to_be_focused()
+    expect(page.locator(".display-number")).to_have_text("23.2%")
+    assert page.evaluate("S.p.every(v => v === -1)")
+    page.locator("#actual-undo").tap()
+    expect(page.locator("#scenario-text")).to_have_text("Your picks are on · 1 game")
+    assert page.evaluate("S.p") == previous_picks
     page.locator("#share").tap()
+    assert "Scenario with my picks (1 game), not actual results." in page.evaluate("window.shared.text")
     link = page.evaluate(r"window.shared.text.split('\n').at(-1)")
     restored = browser.new_page()
     restored.route("**/league.json", lambda route: route.fulfill(status=503, json={}))
     restored.goto(link)
     expect(restored.locator("#game0 [data-p='0,0']")).to_have_attribute("aria-pressed", "true")
+    expect(restored.locator("#scenario-text")).to_have_text("Shared scenario is on · 1 game")
     restored.close()
+    saved = context.new_page()
+    saved.goto(site)
+    expect(saved.locator("#scenario-text")).to_have_text("Your saved picks are on · 1 game")
+    expect(saved.locator("#scenario-bar")).to_be_in_viewport()
+    saved.locator("#scenario-keep").tap()
+    expect(saved.locator("#scenario-text")).to_have_text("Your picks are on · 1 game")
+    expect(saved.locator("#show-actual")).to_be_focused()
+    saved.close()
 
     page.locator("#shareGraphic").tap()
     expect(page.locator("#sendGraphic")).to_be_visible()
+    assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')")
     page.locator("#sendGraphic").tap()
     assert page.evaluate("window.shared.files[0].type") == "image/png"
     page.get_by_role("button", name="Close", exact=True).tap()
@@ -122,6 +171,7 @@ def smoke(browser, site, artifacts=None):
         ("bubble", "bubble-race"), ("bracket", "projected-bracket"), ("rooting", "rooting-guide")
     ]:
         selector = page.locator(f'[data-format="{kind}"]')
+        page.evaluate("window.canvasText = []")
         selector.tap()
         expect(selector).to_have_attribute("aria-pressed", "true")
         with page.expect_download() as event:
@@ -132,6 +182,7 @@ def smoke(browser, site, artifacts=None):
         assert graphic[:8] == b"\x89PNG\r\n\x1a\n"
         assert unpack(">II", graphic[16:24]) == (1200, 675)
         assert graphic != png
+        assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')") == (kind != "bubble")
         if artifacts:
             (artifacts / filename).write_bytes(graphic)
     assert page.evaluate("graphicSnapshot.rootingWeek") == 12
