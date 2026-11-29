@@ -1358,6 +1358,11 @@ function renderLiveLine() {
   if (line.hidden) return;
   const r = liveResult, team = S.team;
   line.querySelector('b').textContent = percent(r.play[team], r.playMax[team], r.count);
+  // When live records are level with the cut-line rival, points-for decides: say how many points.
+  const table = cutLineSnapshot(T,G,official,feed,true).standings, data = cutLineData(table, team);
+  const level = data.selected !== 'tie' && table.records[team] === table.records[data.rival];
+  line.querySelector('.score-live-pf').textContent = level
+    ? cutGapText({...data, team, table, live:true, finals:official.filter(Boolean).length}) : '';
 }
 
 function refresh({pickBaseline = null, previousCut = null} = {}) {
@@ -1716,6 +1721,9 @@ function cutGapText(view) {
   const {rival,gap,team,selected,finals} = view;
   if (selected === 'tie') return 'Record and points-for are tied across the cutoff. The next league tiebreaker decides the spot.';
   if (finals === G.length) return `${teamName(team)} finished ${seedLabel(view.table,team)} in the regular season.`;
+  if (view.live) return gap <= 0
+    ? `Live: you need ${fmt((1-gap)/100)} more points than ${teamName(rival)} to pass on PF if your records end tied.`
+    : `Live: you lead ${teamName(rival)} by ${fmt(gap/100)} PF if your records end tied.`;
   return gap <= 0
     ? `If your records end tied, outscore ${teamName(rival)} by at least ${fmt((1-gap)/100)} points from this snapshot to pass on PF.`
     : `If the records end tied, your current PF lead over ${teamName(rival)} is ${fmt(gap/100)} points.`;

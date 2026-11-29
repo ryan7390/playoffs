@@ -244,6 +244,7 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#syncstamp")).to_contain_text("Live · ")
     expect(page.locator("#score-live")).to_be_visible()
     expect(page.locator("#score-live")).to_contain_text("If live scores hold: ")
+    expect(page.locator("#cut-content .cut-context")).to_contain_text("Live: you lead")
     expect(page.locator("#a1")).to_be_focused()
     expect(page.locator("#a1")).to_have_value("88.25")
     expect(page.locator('[data-cut="live"]')).to_have_attribute("aria-pressed", "true")
