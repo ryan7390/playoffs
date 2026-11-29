@@ -60,7 +60,12 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#score-team")).to_have_text("Team I")
     expect(page.locator(".display-number")).to_have_text("23.2%")
     expect(page.locator("#score-detail")).to_have_text("7,600 of 32,768 equally weighted outcomes")
-    expect(page.locator("#rooting > .root-grid > .root-card")).to_have_count(3)
+    expect(page.locator("#tag3")).to_have_text("Biggest swing · Week 12")
+    expect(page.locator("#odds3-0")).to_have_text("41.9%")
+    expect(page.locator("#odds3-1")).to_have_text("4.4%")
+    expect(page.locator("#odds3-0")).to_have_class("pick-odds is-good")
+    expect(page.locator("#games-help")).to_contain_text("Team I's playoff share")
+    assert page.evaluate("document.querySelector('#week12 .game').id") == "game3"
     expect(page.locator("#qualification-body")).to_contain_text("one set of results that guarantees a spot")
     expect(page.locator("#cut-source")).to_contain_text("Week 11 baseline")
     expect(page.locator("#cut-source")).to_contain_text("Live scores unavailable")
@@ -115,9 +120,13 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#scenario-bar")).to_be_hidden()
     expect(page.locator("#share")).to_be_enabled()
     page.locator('[data-watch="week"]').tap()
-    expect(page.locator("#rooting .root-card .row small")).to_have_text(["Week 12"] * 5)
-    page.locator("#rooting .match-jump").first.tap()
-    assert page.evaluate("document.activeElement.id.startsWith('game')")
+    expect(page.locator("#week12")).to_be_visible()
+    expect(page.locator("#week13")).to_be_hidden()
+    expect(page.locator("#week14")).to_be_hidden()
+    page.locator("#next-game").tap()
+    assert page.evaluate("document.activeElement.id") == "game3"
+    week12_order = "[...document.querySelectorAll('#week12 .game')].map(g => g.id)"
+    order_before = page.evaluate(week12_order)
 
     pick = page.locator("#game0 [data-p='0,0']")
     pick.tap()
@@ -125,6 +134,16 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#share")).to_be_enabled()
     expect(page.locator("#score-change")).to_be_visible()
     expect(page.locator("#info0")).to_contain_text("Your pick")
+    expect(page.locator("#share")).to_be_enabled()
+    # A pick never reorders rows; a team change re-sorts with locked games last.
+    assert page.evaluate(week12_order) == order_before
+    page.locator("#team").focus()
+    page.locator("#team").select_option("6")
+    expect(page.locator("#score-team")).to_have_text("Team Jim")
+    page.locator("#team").select_option("7")
+    expect(page.locator("#score-team")).to_have_text("Team I")
+    expect(page.locator("#share")).to_be_enabled()
+    assert page.evaluate(week12_order)[-1] == "game0"
     previous_picks = page.evaluate("S.p")
     page.get_by_role("button", name="Try this path").tap()
     expect(page.locator("#qualification-body")).to_contain_text("Playoff spot secured")
@@ -201,6 +220,8 @@ def smoke(browser, site, artifacts=None):
             (artifacts / filename).write_bytes(graphic)
     assert page.evaluate("graphicSnapshot.rootingWeek") == 12
     page.get_by_role("button", name="Close", exact=True).tap()
+    page.locator('[data-watch="all"]').tap()
+    expect(page.locator("#week13")).to_be_visible()
 
     page.locator("#game1 summary").tap()
     page.locator("#a1").fill("88.25")

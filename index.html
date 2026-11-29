@@ -540,7 +540,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .team-picker {position:absolute;inset:0;width:100%;height:100%;min-height:44px;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:16px}
 .score-identity:has(.team-picker:focus-visible) {outline:2px solid var(--blue);outline-offset:3px}
 .score-model {display:block;margin-top:14px}
-.score-model,.score-facts dt,.next-out small,.seed-lanes small,.root-card .row small,.next-week {font:700 11px var(--mono);letter-spacing:.035em;text-transform:uppercase}
+.score-model,.score-facts dt,.next-out small,.seed-lanes small,.game-tag,.next-week {font:700 11px var(--mono);letter-spacing:.035em;text-transform:uppercase}
 .score-detail {margin-top:5px;font-size:12px;color:var(--mut)}
 .display-number {font:900 clamp(56px,12vw,107px)/.93 var(--number);letter-spacing:-.035em;color:var(--score);
   font-variant-numeric:tabular-nums;margin:7px 0 9px;white-space:nowrap}
@@ -603,13 +603,19 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .model-box {padding:12px}
 #modelnote {font-size:13px;margin-top:8px}
 #live {margin:9px 0 0;line-height:1.35}
-.root-grid {display:grid;gap:8px}
-.root-card {padding:10px 12px;background:#121d29;border:1px solid var(--edge);border-radius:9px}
-.root-card h3 {margin:3px 0 7px}
-.root-options {display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.root-options>div+div {border-left:1px solid var(--edge);padding-left:10px}
-.root-options b,.root-options small {display:block}
-.root-options b {font:750 20px var(--number)}
+/* Each team button shows the selected team's playoff share if that team wins. */
+.pick-label {display:grid;gap:2px;justify-items:center;min-width:0}
+.pick-odds {font:750 13px var(--mono);color:var(--mut);font-variant-numeric:tabular-nums}
+.pick-odds:empty {display:none}
+.pick-odds.is-good {color:var(--score)}
+.game-tag {display:block;margin:0 0 6px;color:var(--score)}
+.game-tag:empty {display:none}
+.pick-more {display:contents}
+.pick-more summary {display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border:1px solid var(--edge);border-radius:9px;
+  color:var(--txt);font-weight:400;background:#111c29;list-style:none}
+.pick-more summary::-webkit-details-marker {display:none}
+.pick-more[open] summary {border-color:var(--blue)}
+.pick-more .toolbar {flex-basis:100%;margin:0}
 .delta {color:var(--score);background:#1e3938;font:700 12px var(--mono);padding:4px 7px;border-radius:5px}
 .match .pick {min-height:48px}
 .match .pick[aria-pressed=true]::before {content:'✓';color:var(--score);font-size:14px;margin-right:4px}
@@ -633,7 +639,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   .masthead h1 {font-size:clamp(20px,6vw,28px);line-height:1.02}
   .header-actions {gap:6px}
   .pick-toolbar {gap:6px}
-  .pick-toolbar button {font-size:12px;min-height:44px}
+  .pick-toolbar button,.pick-more summary {font-size:12px;min-height:44px}
 }
 @media(max-width:420px) {
   .share-button {width:44px;padding:0;justify-content:center}
@@ -692,7 +698,6 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .cut-context {font-size:13px;border-left:2px solid var(--amber);padding-left:8px;margin:9px 0 3px}
 .graphic-formats {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .graphic-description {font-size:13px;margin:7px 0 0}
-.root-card .match-jump {min-height:44px;padding:3px 0 0;background:none;border:0;color:var(--blue);font-size:12px}
 @media(max-width:760px) {
   :root {--bottom-nav-space:calc(62px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:var(--bottom-nav-space)}
   main.wrap {padding-bottom:var(--bottom-nav-space)}
@@ -733,7 +738,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   <nav class="section-nav" aria-label="Jump to playoff section">
     <button type="button" data-jump="team-outlook" aria-current="location">Outlook</button>
     <button type="button" data-jump="playoff-cut">Cut line</button>
-    <button type="button" data-jump="watch-games">Watch</button>
+    <button type="button" data-jump="matchup-picks">Games</button>
     <button type="button" data-jump="more">More</button>
   </nav>
   <div id="scenario-bar" class="scenario-bar" role="region" aria-label="Scenario picks" hidden>
@@ -793,14 +798,21 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
         <div id="cut-content"></div>
         <div class="visually-hidden" id="cut-announcement" role="status"></div>
       </section>
-      <section id="watch-games" class="panel" data-section data-nav-section>
-        <div class="panel-heading"><h2 tabindex="-1">Games to watch</h2>
+      <section id="matchup-picks" class="panel games-panel" data-section data-nav-section>
+        <div class="panel-heading"><h2 tabindex="-1">Games</h2>
           <button type="button" class="small" data-graphic="rooting" disabled>Share rooting guide</button></div>
-        <div class="watch-switch" role="group" aria-label="Weeks to watch">
+        <p class="score-help" id="games-help">Tap a team to lock a win. Tap it again to unlock.</p>
+        <div class="watch-switch" role="group" aria-label="Weeks to show">
           <button type="button" data-watch="all" aria-pressed="true">All remaining</button>
           <button type="button" data-watch="week" aria-pressed="false" disabled>Current week</button>
         </div>
-        <div id="rooting"></div>
+        <div class="toolbar pick-toolbar">
+          <button id="winout">Win out</button><button id="loseout">Lose out</button><button id="favorites">Pick favorites</button>
+          <details class="pick-more"><summary>More</summary><div class="toolbar">
+            <button id="clearteam">Clear my picks</button><button id="reset">Reset games</button><button id="showScores">Show all score inputs</button>
+          </div></details>
+        </div>
+        <div id="games" class="weeks"></div>
       </section>
     </div>
   </div>
@@ -816,15 +828,6 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
           <button id="rerun" class="small">Recalculate</button>
         </div>
         <p class="note" id="live">Checking ESPN scores…</p>
-      </section>
-      <section id="matchup-picks" class="panel" data-section data-nav-section><h2 tabindex="-1">Matchup picks</h2>
-        <p class="score-help">Tap a team to lock a win. Tap it again to unlock.</p>
-        <div class="toolbar pick-toolbar">
-          <button id="winout">Win out</button><button id="loseout">Lose out</button><button id="clearteam">Clear my picks</button>
-          <button id="reset">Reset games</button><button id="favorites">Pick scoring favorites</button>
-          <button id="showScores">Show all score inputs</button>
-        </div>
-        <div id="games" class="weeks"></div>
       </section>
       <section class="panel"><h2>Baseline and team ratings</h2>
         <p class="score-help">Records and PF are through Week 11. Edit team ratings to change the simulation.</p>
@@ -1321,7 +1324,7 @@ function refresh({pickBaseline = null, previousCut = null} = {}) {
     if (error) {
       renderScoreboard();
       $('modelnote').textContent = error;
-      for (const target of ['rooting','outlook','odds','bracket','standings','pfrace']) $(target).innerHTML = '';
+      for (const target of ['outlook','odds','bracket','standings','pfrace']) $(target).innerHTML = '';
       $('bracketnote').textContent = '';
       displayedPath = null;
       $('qualification-body').textContent = 'Qualification paths are unavailable for this scenario.';
@@ -1371,10 +1374,11 @@ function buildGames() {
   $('games').innerHTML = [12,13,14].map(week => `<section class="week" id="week${week}">
     <div class="row"><h3>Week ${week}</h3><small id="count${week}"></small></div>
     ${G.map(({w,a,b},i) => w !== week ? '' : `<div class="game" id="game${i}" tabindex="-1">
+      <small class="game-tag" id="tag${i}"></small>
       <div class="match">
-        <button data-p="${i},0" aria-pressed="false" class="pick">${text(a)}</button>
+        <button data-p="${i},0" aria-pressed="false" class="pick"><span class="pick-label"><span>${text(a)}</span><small class="pick-odds" id="odds${i}-0"></small></span></button>
         <button data-p="${i},2" aria-pressed="false" class="pick small" aria-label="Tie">Tie</button>
-        <button data-p="${i},1" aria-pressed="false" class="pick">${text(b)}</button>
+        <button data-p="${i},1" aria-pressed="false" class="pick"><span class="pick-label"><span>${text(b)}</span><small class="pick-odds" id="odds${i}-1"></small></span></button>
       </div>
       <small class="game-note" id="info${i}"></small>
       <details class="score-editor"><summary>Enter score</summary><div class="scores">
@@ -1479,28 +1483,43 @@ function weekToWatch() {
   return feed?.currentWeek ?? G[result.free[0]]?.w;
 }
 
-function renderRooting() {
-  const week = weekToWatch();
+// Games list: odds on each team button, the week's biggest swing, and the week filter.
+let resortGames = true;
+function renderGameOdds() {
+  const week = weekToWatch(), weekly = Boolean(week) && G.some(g => g.w === week);
   const weeklyButton = document.querySelector('[data-watch="week"]');
-  weeklyButton.textContent = week && G.some(g => g.w === week) ? 'Week ' + week : 'Current week';
-  weeklyButton.disabled = !week || !G.some(g => g.w === week);
-  if (weeklyButton.disabled) watchScope = 'all';
+  weeklyButton.textContent = weekly ? 'Week ' + week : 'Current week';
+  weeklyButton.disabled = !weekly;
+  if (!weekly) watchScope = 'all';
   weeklyButton.setAttribute('aria-pressed', watchScope === 'week');
   document.querySelector('[data-watch="all"]').setAttribute('aria-pressed', watchScope === 'all');
-  const cards = watchGames().map(({i,a,b,side,swing}) => {
-    const {a:home,b:away,w} = G[i];
-    const lead = side === -1 ? (a[0] && b[0] ? 'No clear edge' : 'Insufficient runs') : `Root for ${text(side ? away : home)}`;
-    return `<article class="root-card"><div class="row"><small>Week ${w}</small>
-      ${side >= 0 ? `<strong class="delta">+${swing.toFixed(1)} pp</strong>` : ''}</div>
-      <h3>${lead}</h3><div class="root-options">${[[home,a],[away,b]].map(([team,[total,lo,hi]]) =>
-        `<div><b>${esc(percent(lo,hi,total))}</b><small>Win by ${text(team)}</small></div>`).join('')}</div>
-      <button type="button" class="match-jump" data-jump="game${i}">View matchup</button></article>`;
+  for (const w of [12,13,14]) {
+    const section = $('week'+w);
+    // Never hide the week that holds focus, such as a half-typed score.
+    section.hidden = watchScope === 'week' && w !== week && !section.contains(document.activeElement);
+  }
+  $('games-help').textContent = `Percentages show ${teamName(S.team)}'s playoff share if that team wins. Tap a team to lock a win; tap it again to unlock.`;
+  const edges = impacts(), byGame = new Map(edges.map(edge => [edge.i, edge])), top = new Map();
+  for (const edge of edges) if (edge.side >= 0 && !top.has(G[edge.i].w)) top.set(G[edge.i].w, edge.i);
+  G.forEach(({w},i) => {
+    const edge = byGame.get(i);
+    [0,1].forEach(side => {
+      const cell = $(`odds${i}-${side}`), [total,lo,hi] = edge ? edge[side ? 'b' : 'a'] : [0];
+      cell.textContent = total ? percent(lo,hi,total) : '';
+      cell.classList.toggle('is-good', Boolean(edge) && edge.side === side);
+    });
+    $('tag'+i).textContent = top.get(w) === i ? `Biggest swing · Week ${w}` : '';
   });
-  const list = $('rooting'), expanded = list.querySelector('details')?.open;
-  list.innerHTML = cards.length ? `<div class="root-grid">${cards.slice(0,3).join('')}</div>
-    ${cards.length > 3 ? `<details${expanded ? ' open' : ''}><summary>See ${cards.length-3} more matchups</summary><div class="root-grid">${cards.slice(3).join('')}</div></details>` : ''}`
-    : watchScope === 'week' && result.free.length ? 'This week’s matchups are locked. Choose All remaining to see later games.'
-      : 'All games selected. Unlock a game to compare its impact.';
+  // Re-sort only after a change of context, never right after a pick, so rows stay under the finger.
+  if (resortGames && !$('games').contains(document.activeElement)) {
+    resortGames = false;
+    const rank = new Map(edges.map((edge,k) => [edge.i, k]));
+    const order = i => rank.get(i) ?? 1000 + i;
+    for (const w of [12,13,14]) {
+      const section = $('week'+w);
+      G.flatMap((g,i) => g.w === w ? [i] : []).sort((x,y) => order(x) - order(y)).forEach(i => section.append($('game'+i)));
+    }
+  }
 }
 
 function watchGames() {
@@ -1737,7 +1756,7 @@ function drawUI(change) {
     : `${n.toLocaleString()} simulations · experimental live-score model`;
   renderScoreboard(change);
   renderQualification();
-  renderRooting();
+  renderGameOdds();
 
   $('teamtitle').textContent = teamName(m)+' · scenario details';
   const winRows = R.by.map(([total,lo,hi],j) => ({total,lo,hi,w:j/2})).filter(row => row.total);
@@ -2197,7 +2216,7 @@ async function syncFeed() {
     feed = next;
     official = next.games.map(g => g.final ? g.scores : null);
     showFeed(false);
-    if (changed) { keepPathUndo(); refresh({previousCut}); }
+    if (changed) { resortGames = true; keepPathUndo(); refresh({previousCut}); }
     else renderCutLine();
   } catch { showFeed(true); renderCutLine(); }
 }
@@ -2208,7 +2227,7 @@ try {
 } catch {}
 
 $('team').innerHTML = T.map((t,i) => `<option value="${i}">${esc(displayName(t.name))}</option>`).join('');
-$('team').onchange = e => { S.team = +e.target.value; keepPathUndo(); refresh(); };
+$('team').onchange = e => { S.team = +e.target.value; resortGames = true; keepPathUndo(); refresh(); };
 $('winout').onclick = () => teamLock(0);
 $('loseout').onclick = () => teamLock(1);
 $('clearteam').onclick = () => teamLock(-1);
@@ -2233,8 +2252,8 @@ $('showScores').onclick = () => {
   $('showScores').textContent = show ? 'Hide all score inputs' : 'Show all score inputs';
   $('games').querySelectorAll('.score-editor').forEach(editor => { editor.open = show; });
 };
-$('exact').onclick = () => { S.mode = 'exact'; keepPathUndo(); refresh(); };
-$('sim').onclick = () => { S.mode = 'sim'; keepPathUndo(); refresh(); };
+$('exact').onclick = () => { S.mode = 'exact'; resortGames = true; keepPathUndo(); refresh(); };
+$('sim').onclick = () => { S.mode = 'sim'; resortGames = true; keepPathUndo(); refresh(); };
 function setSim() {
   const input = $('sd').valueAsNumber;
   S.sd = Number.isFinite(input) ? Math.max(8, Math.min(60,input)) : 24;
@@ -2286,7 +2305,7 @@ $('resetRatings').onclick = () => { S.ratings = baseRatings.slice(); renderData(
 $('copyCode').onclick = () => copy(encode());
 $('copySummary').onclick = () => copy(summary());
 $('loadCode').onclick = () => {
-  try { decode($('code').value); scenarioOrigin = 'shared'; renderData(); refresh(); update('Scenario loaded.'); }
+  try { decode($('code').value); scenarioOrigin = 'shared'; resortGames = true; renderData(); refresh(); update('Scenario loaded.'); }
   catch { update('Invalid scenario code.'); }
 };
 $('share').onclick = async () => {
@@ -2346,11 +2365,11 @@ $('playoff-cut').addEventListener('click', event => {
   cutPreference = mode;
   renderCutLine();
 });
-$('watch-games').addEventListener('click', event => {
+$('matchup-picks').addEventListener('click', event => {
   const scope = event.target.closest('[data-watch]')?.dataset.watch;
   if (!scope || !result) return;
   watchScope = scope;
-  renderRooting();
+  renderGameOdds();
 });
 const navButtons = [...document.querySelectorAll('.section-nav [data-jump]')];
 const navSections = navButtons.map(button => $(button.dataset.jump));
@@ -2389,12 +2408,17 @@ window.addEventListener('scroll',followPagePosition,{passive:true});
 window.addEventListener('resize',followPagePosition);
 document.querySelector('main').addEventListener('click', event => {
   const target = $(event.target.closest('[data-jump]')?.dataset.jump);
-  if (target) jumpTo(target);
+  if (!target) return;
+  if (target.classList.contains('game') && target.closest('[hidden]') && result) {
+    watchScope = 'all';
+    renderGameOdds();
+  }
+  jumpTo(target);
 });
 
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#s=')) return;
-  try { decode(location.hash.slice(3)); scenarioOrigin = 'shared'; renderData(); refresh(); }
+  try { decode(location.hash.slice(3)); scenarioOrigin = 'shared'; resortGames = true; renderData(); refresh(); }
   catch { update('Invalid shared scenario.'); }
 });
 buildGames();
