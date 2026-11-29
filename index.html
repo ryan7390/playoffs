@@ -546,6 +546,9 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .score-live b {font:850 18px var(--number);color:var(--score);font-variant-numeric:tabular-nums}
 .score-live-pf {display:block;margin-top:2px;color:var(--mut);font-size:12px}
 .score-live-pf:empty {display:none}
+.since-visit {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 0;padding:2px 2px 2px 10px;
+  border:1px solid #3b5a7a;border-radius:8px;background:#162a3d;color:#dcecff;font-size:13px}
+.since-close {min-height:40px;min-width:40px;padding:0;background:none;border:0;color:var(--mut);font-size:20px;line-height:1}
 .display-number {font:900 clamp(56px,12vw,107px)/.93 var(--number);letter-spacing:-.035em;color:var(--score);
   font-variant-numeric:tabular-nums;margin:7px 0 9px;white-space:nowrap}
 .display-number span {font-size:.51em;margin-left:.1em;vertical-align:.14em}
@@ -776,6 +779,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
           <span id="score-source" class="data-label">Week 11 baseline</span>
           <span id="score-change" class="score-change" hidden></span>
         </div>
+        <p id="since-visit" class="since-visit" hidden><span></span><button type="button" class="since-close" aria-label="Dismiss">×</button></p>
         <div class="visually-hidden" id="score-announcement" role="status"></div>
         <div id="next-matchup" class="next-matchup" hidden>
           <button type="button" id="next-game">
@@ -1414,6 +1418,7 @@ function refresh({pickBaseline = null, previousCut = null} = {}) {
     result = next;
     drawUI(pickDelta(pickBaseline,scoreBounds(next),S.mode === 'exact' ? 1 : 0));
     showPathResult();
+    noteVisit(next);
     $('shareGraphic').disabled = $('share').disabled = $('copySummary').disabled = false;
     document.querySelectorAll('[data-graphic]').forEach(button => { button.disabled = false; });
   }
@@ -1809,6 +1814,7 @@ function renderScoreboard(change) {
   $('score-detail').hidden = !detail;
   $('score-bye').textContent = r ? percent(r.bye[team],r.byeMax[team],r.count) : '—';
   $('score-espn').textContent = T[team].espn+'%';
+  if (sinceTeam !== null && sinceTeam !== team) $('since-visit').hidden = true;
   const standing = cutLineSnapshot(T,G,official,feed,false).standings;
   $('score-now').textContent = `${seedLabel(standing,team)} · ${standing.records[team]}`;
   renderScoreSource();
@@ -2327,15 +2333,40 @@ async function fetchFeed() {
     const response = await fetch('./league.json', {cache:'no-store'});
     if (!response.ok) throw Error('Feed unavailable');
     const next = normalizeFeed(await response.json());
-    if (Date.parse(next.updatedAt) <= updated()) { showFeed(false); renderCutLine(); return; }
+    if (Date.parse(next.updatedAt) <= updated()) { showFeed(false); renderCutLine(); if (result) noteVisit(result); return; }
     const previousCut = feed ? cutView() : null;
     const changed = !feed || feed.currentWeek !== next.currentWeek || JSON.stringify(feed.games) !== JSON.stringify(next.games);
     feed = next;
     official = next.games.map(g => g.final ? g.scores : null);
     showFeed(false);
     if (changed) { resortGames = true; keepPathUndo(); refresh({previousCut}); }
-    else renderCutLine();
-  } catch { showFeed(true); renderCutLine(); }
+    else { renderCutLine(); if (result) noteVisit(result); }
+  } catch { showFeed(true); renderCutLine(); if (result) noteVisit(result); }
+}
+
+// "Since your last visit": compare actual exact-mode numbers with the last visit's, once per page view.
+let lastVisit = null, visitChecked = false, sinceTeam = null;
+try { lastVisit = JSON.parse(localStorage.getItem('swad2026-visit')); } catch {}
+function noteVisit(r) {
+  // Wait for ESPN so finals are known, and skip scenarios and simulations, which aren't actual numbers.
+  if (!feedChecked || S.mode !== 'exact' || hasScenarioPicks()) return;
+  const now = {at:Date.now(), team:S.team, bounds:scoreBounds(r), finals:official.filter(Boolean).length};
+  if (!visitChecked) {
+    visitChecked = true;
+    const before = lastVisit;
+    const valid = Array.isArray(before?.bounds) && before.bounds.length === 3 && before.bounds.every(Number.isFinite) && before.bounds[2] > 0;
+    if (valid && before.team === now.team && now.at - before.at >= 30*60000) {
+      const then = percent(...before.bounds, 1), current = percent(...now.bounds, 1), went = now.finals - (before.finals || 0);
+      if (then !== current || went > 0) {
+        const when = new Date(before.at).toLocaleString([], {weekday:'short', hour:'numeric', minute:'2-digit'});
+        $('since-visit').querySelector('span').textContent = `Since ${when}: ` + (then === current ? `still ${current}` : `${then} → ${current}`) +
+          (went > 0 ? ` · ${went} ${went === 1 ? 'game' : 'games'} went final` : '');
+        $('since-visit').hidden = false;
+        sinceTeam = now.team;
+      }
+    }
+  }
+  try { localStorage.setItem('swad2026-visit', JSON.stringify(now)); } catch {}
 }
 
 try {
@@ -2543,6 +2574,10 @@ renderData();
 refresh();
 syncFeed();
 setInterval(syncFeed, 120000);
+$('since-visit').querySelector('button').onclick = () => {
+  $('since-visit').hidden = true;
+  $('score-team').focus({preventScroll:true});
+};
 $('syncstamp').onclick = () => {
   const stamp = $('syncstamp');
   stamp.dataset.state = 'checking';

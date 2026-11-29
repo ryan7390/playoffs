@@ -326,6 +326,28 @@ def smoke(browser, site, artifacts=None):
     context.close()
 
 
+def check_since_visit(browser, site):
+    context = browser.new_context(viewport={"width": 360, "height": 800})
+    context.add_init_script("""if (!sessionStorage.getItem('seeded')) {
+        sessionStorage.setItem('seeded', '1');
+        localStorage.setItem('swad2026-visit', JSON.stringify({at: Date.now() - 3 * 3600e3, team: 7,
+            bounds: [10000, 10000, 32768], finals: 0}));
+    }""")
+    context.route("**/league.json", lambda route: route.fulfill(status=503, json={}))
+    page = context.new_page()
+    page.goto(site)
+    note = page.locator("#since-visit")
+    expect(note).to_be_visible()
+    expect(note).to_contain_text("30.5% → 23.2%")
+    assert page.evaluate("JSON.parse(localStorage.getItem('swad2026-visit')).bounds") == [7600, 7600, 32768]
+    note.get_by_role("button", name="Dismiss").click()
+    expect(note).to_be_hidden()
+    page.reload()
+    expect(page.locator(".display-number")).to_have_text("23.2%")
+    expect(page.locator("#since-visit")).to_be_hidden()
+    context.close()
+
+
 def check_layout(browser, site, artifacts=None):
     for width, height in [(320, 680), (1280, 900)]:
         page = browser.new_page(viewport={"width": width, "height": height})
@@ -358,6 +380,7 @@ if __name__ == "__main__":
     with sync_playwright() as p:
         browser = getattr(p, args.browser).launch(executable_path=args.executable)
         smoke(browser, args.url, args.artifacts)
+        check_since_visit(browser, args.url)
         check_layout(browser, args.url, args.artifacts)
         browser.close()
     print(f"{args.browser} mobile smoke and narrow/desktop layouts passed")
