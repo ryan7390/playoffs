@@ -505,7 +505,7 @@ header {background:linear-gradient(105deg,#111d2a 20%,#172f33 100%);padding:14px
 .masthead {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .masthead h1 {font:900 clamp(29px,5vw,42px)/1 var(--number);margin:2px 0;letter-spacing:-.025em}
 /* One feed state: checking, live, current, delayed or offline. */
-.feed-pill {display:inline-flex;align-items:center;gap:6px;flex:none;border:1px solid #3a4a5c;border-radius:99px;padding:5px 10px;
+.feed-pill {display:inline-flex;align-items:center;gap:6px;flex:none;min-height:44px;border:1px solid #3a4a5c;border-radius:99px;padding:5px 10px;
   background:#17212d;color:var(--mut);font:700 12px/1.2 var(--mono);white-space:nowrap}
 .feed-pill::before {content:'';width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
 .feed-pill[data-state=checking]::before {background:transparent;border:1.5px solid currentColor}
@@ -739,7 +739,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 </style></head><body>
 <header><div class="wrap masthead"><div class="brand"><div class="eyebrow">SWAD League</div>
 <h1>Playoff Machine<span class="green">.</span></h1></div>
-<div class="header-actions"><span class="feed-pill" id="syncstamp" data-state="checking">Checking ESPN…</span>
+<div class="header-actions"><button type="button" class="feed-pill" id="syncstamp" data-state="checking" aria-label="Checking ESPN…">Checking ESPN…</button>
   <button type="button" id="shareGraphic" class="share-button" disabled><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span class="share-label">Share</span></button></div></div></header>
 <main class="wrap">
   <nav class="section-nav" aria-label="Jump to playoff section">
@@ -2296,6 +2296,7 @@ function renderFeedPill() {
   stamp.textContent = state.pill;
   stamp.title = feed ? 'Last ESPN update: ' + new Date(updated()).toLocaleString()
     : state.kind === 'offline' ? 'ESPN feed unavailable. Using the Week 11 baseline.' : '';
+  stamp.setAttribute('aria-label', `${state.pill}. Refresh ESPN data`);
 }
 
 function showFeed(problem) {
@@ -2314,7 +2315,14 @@ function showFeed(problem) {
     incomplete ? 'Missing projections use team ratings.' : 'Official ESPN finals are locked.'].filter(Boolean).join(' ');
 }
 
-async function syncFeed() {
+// One sync at a time; taps, the timer and returning to the page share it.
+let syncing = null, lastSync = 0;
+function syncFeed() {
+  syncing ??= fetchFeed().finally(() => { syncing = null; lastSync = Date.now(); });
+  return syncing;
+}
+
+async function fetchFeed() {
   try {
     const response = await fetch('./league.json', {cache:'no-store'});
     if (!response.ok) throw Error('Feed unavailable');
@@ -2535,4 +2543,14 @@ renderData();
 refresh();
 syncFeed();
 setInterval(syncFeed, 120000);
+$('syncstamp').onclick = () => {
+  const stamp = $('syncstamp');
+  stamp.dataset.state = 'checking';
+  stamp.textContent = 'Refreshing…';
+  syncFeed();
+};
+// Phones pause timers in the background, so check ESPN again when the page comes back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastSync > 30000) syncFeed();
+});
 </script></body></html>

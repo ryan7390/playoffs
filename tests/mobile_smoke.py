@@ -33,8 +33,12 @@ def smoke(browser, site, artifacts=None):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     feed = None
-    context.route("**/league.json", lambda route: route.fulfill(
-        status=503 if feed is None else 200, json=feed or {}))
+    feed_requests = []
+
+    def serve_feed(route):
+        feed_requests.append(route.request.url)
+        route.fulfill(status=503 if feed is None else 200, json=feed or {})
+    context.route("**/league.json", serve_feed)
     page.goto(site)
     expect(page.locator(".display-number")).to_have_text("23.2%")
     expect(page.locator("#live")).to_contain_text("feed unavailable")
@@ -306,6 +310,15 @@ def smoke(browser, site, artifacts=None):
     feed = previous
     page.evaluate("syncFeed()")
     expect(page.locator("#syncstamp")).to_have_attribute("data-state", "current")
+
+    # Tapping the pill or returning to the page checks ESPN again.
+    requests_before = len(feed_requests)
+    page.locator("#syncstamp").tap()
+    expect(page.locator("#syncstamp")).to_have_attribute("data-state", "current")
+    assert len(feed_requests) == requests_before + 1
+    page.evaluate("lastSync = 0; document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function("!syncing")
+    assert len(feed_requests) == requests_before + 2
 
     page.locator("#sim").tap()
     expect(page.locator("#modelnote")).to_contain_text("simulations", timeout=20000)
