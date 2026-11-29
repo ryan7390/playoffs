@@ -186,3 +186,11 @@ test('cut line keeps both sides of an unresolved sixth-seed tie', () => {
   assert.equal(separated.position[5],'out');
   assert.equal(separated.gap,1);
 });
+
+test('pick deltas compare shares and leave overlapping PF ranges unsigned', () => {
+  assert.deepEqual(call('pickDelta([1,1,4],[4,4,10],1)'), {direction:'up',text:'+15.0'});
+  assert.deepEqual(call('pickDelta([6,6,10],[1,1,4],1)'), {direction:'down',text:'−35.0'});
+  assert.deepEqual(call('pickDelta([1,2,10],[4,5,10],1)'), {direction:'up',text:'+20.0 to +40.0'});
+  assert.equal(call('pickDelta([2,4,10],[3,5,10],1)'), null);
+  assert.equal(call('pickDelta([25,25,100],[251,251,1000],0)'), null);
+});

@@ -32,6 +32,13 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator("#live")).to_contain_text("feed unavailable")
     assert page.evaluate("window.workersStarted") >= 1
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
+    assert page.evaluate("""async () =>
+        (await document.fonts.load('900 80px "SWAD Display"')).some(font => font.status === 'loaded')""")
+    nav = page.locator(".section-nav")
+    expect(nav).to_have_css("position", "fixed")
+    assert abs(nav.bounding_box()["y"] + nav.bounding_box()["height"] - 800) < 1
+    expect(page.locator("#next-game")).to_be_in_viewport()
+    expect(page.locator("#score-source")).to_contain_text("Week 11 baseline")
     expect(page.locator("#rooting > .root-grid > .root-card")).to_have_count(3)
     expect(page.locator("#qualification-body")).to_contain_text("one set of results that guarantees a spot")
     expect(page.locator("#cut-source")).to_contain_text("Week 11 baseline")
@@ -39,15 +46,29 @@ def smoke(browser, site, artifacts=None):
     if artifacts:
         page.screenshot(path=artifacts / "playoffs-mobile.png")
 
-    page.locator('.section-nav [data-jump="qualification"]').tap()
-    expect(page.locator("#qualification h2")).to_be_focused()
+    cut_nav = nav.get_by_role("button", name="Cut line")
+    cut_nav.tap()
+    expect(cut_nav).to_have_attribute("aria-current", "location")
+    expect(page.locator("#playoff-cut h2")).to_be_focused()
+    outlook_nav = nav.get_by_role("button", name="Outlook")
+    outlook_nav.tap()
+    expect(outlook_nav).to_have_attribute("aria-current", "location")
+    expect(page.locator("#score-team")).to_be_focused()
     page.locator("#route-help summary").tap()
     expect(page.locator("#route-help li")).to_have_count(3)
+    before_path = page.evaluate("S.p")
     page.get_by_role("button", name="Try this path").tap()
     expect(page.locator("#qualification-body")).to_contain_text("Playoff spot secured")
     expect(page.locator("#qualification-body")).to_contain_text("Uses your matchup picks")
-    page.locator("#reset").tap()
+    undo = page.get_by_role("button", name="Undo", exact=True)
+    expect(undo).to_be_focused()
+    expect(page.locator("#score-source")).to_contain_text("Your picks")
+    expect(page.locator("#score-change")).to_contain_text("+76.8 pp")
+    undo.tap()
+    expect(page.locator("#path-message")).to_contain_text("previous picks restored")
     expect(page.locator(".display-number")).to_have_text("23.2%")
+    expect(page.locator("#score-change")).to_contain_text("−76.8 pp")
+    assert page.evaluate("S.p") == before_path
     page.locator('[data-watch="week"]').tap()
     expect(page.locator("#rooting .root-card .row small")).to_have_text(["Week 12"] * 5)
     page.locator("#rooting .match-jump").first.tap()
@@ -57,6 +78,14 @@ def smoke(browser, site, artifacts=None):
     pick.tap()
     expect(pick).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#share")).to_be_enabled()
+    expect(page.locator("#score-change")).to_be_visible()
+    expect(page.locator("#info0")).to_contain_text("Your pick")
+    previous_picks = page.evaluate("S.p")
+    page.get_by_role("button", name="Try this path").tap()
+    expect(page.locator("#qualification-body")).to_contain_text("Playoff spot secured")
+    undo.tap()
+    expect(page.locator("#share")).to_be_enabled()
+    assert page.evaluate("S.p") == previous_picks
     page.locator("#share").tap()
     link = page.evaluate(r"window.shared.text.split('\n').at(-1)")
     restored = browser.new_page()
@@ -124,6 +153,7 @@ def smoke(browser, site, artifacts=None):
     page.locator('[data-cut="official"]').tap()
     expect(page.locator("#cut-content .is-selected")).to_contain_text("Below cut · 4–7")
     expect(page.locator("#cut-content .is-selected")).not_to_contain_text("1398.72")
+    expect(page.locator("#cut-content [data-crossing]")).to_have_count(0)
     page.locator('[data-cut="live"]').tap()
     expect(page.locator("#cut-content .is-selected")).to_contain_text("Last in · 5–7")
     page.locator('#game7 [data-p="7,0"]').tap()
@@ -132,8 +162,25 @@ def smoke(browser, site, artifacts=None):
     if artifacts:
         page.locator("#playoff-cut").screenshot(path=artifacts / "cutline-live-360.png")
 
+    winning = feed
+    feed = deepcopy(winning)
+    feed["updatedAt"] = (now + timedelta(seconds=1)).isoformat()
+    feed["games"][7].update(scores=[125, 75])
+    page.evaluate("syncFeed()")
+    crossing = page.locator("#cut-content .is-selected")
+    expect(crossing).to_have_attribute("data-crossing", "out")
+    expect(crossing).to_have_css("animation-name", "cut-crossing")
+    expect(page.locator("#cut-announcement")).to_contain_text("I moved below")
+
+    page.emulate_media(reduced_motion="reduce")
+    feed = dict(winning, updatedAt=(now + timedelta(seconds=2)).isoformat())
+    page.evaluate("syncFeed()")
+    expect(crossing).to_have_attribute("data-crossing", "in")
+    expect(crossing).to_have_css("animation-name", "none")
+    expect(page.locator("#score-change")).to_be_hidden()
+
     previous = feed
-    feed = dict(previous, updatedAt=(now + timedelta(seconds=1)).isoformat(), games=games)
+    feed = dict(previous, updatedAt=(now + timedelta(seconds=3)).isoformat(), games=games)
     page.evaluate("syncFeed()")
     expect(pick).to_have_attribute("aria-pressed", "true")
     expect(pick).to_be_enabled()
@@ -148,6 +195,26 @@ def smoke(browser, site, artifacts=None):
     context.close()
 
 
+def check_layout(browser, site, artifacts=None):
+    for width, height in [(320, 680), (1280, 900)]:
+        page = browser.new_page(viewport={"width": width, "height": height})
+        page.route("**/league.json", lambda route: route.fulfill(status=503, json={}))
+        page.goto(site)
+        expect(page.locator(".display-number")).to_have_text("23.2%")
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        nav = page.locator(".section-nav")
+        if width == 320:
+            expect(nav).to_have_css("position", "fixed")
+            assert page.locator("#next-game").bounding_box()["y"] < nav.bounding_box()["y"]
+        else:
+            expect(nav).to_have_css("position", "sticky")
+            score, cut = page.locator("#kpis").bounding_box(), page.locator("#playoff-cut").bounding_box()
+            assert abs(score["y"] - cut["y"]) < 1 and score["x"] + score["width"] < cut["x"]
+        if artifacts:
+            page.screenshot(path=artifacts / f"playoffs-{width}.png")
+        page.close()
+
+
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8080/")
@@ -160,5 +227,6 @@ if __name__ == "__main__":
     with sync_playwright() as p:
         browser = getattr(p, args.browser).launch(executable_path=args.executable)
         smoke(browser, args.url, args.artifacts)
+        check_layout(browser, args.url, args.artifacts)
         browser.close()
-    print(f"{args.browser} mobile smoke passed")
+    print(f"{args.browser} mobile smoke and narrow/desktop layouts passed")
