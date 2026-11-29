@@ -22,9 +22,11 @@ def smoke(browser, site, artifacts=None):
         navigator.canShare = data => window.allowFileShare && data.files?.[0]?.type === 'image/png';
         navigator.share = data => { window.shared = data; return Promise.resolve(); };
         window.canvasText = [];
+        window.canvasSizes = [];
         const realFillText = CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText = function(text, ...rest) {
             window.canvasText.push(String(text));
+            window.canvasSizes.push(Number(/([0-9.]+)px/.exec(this.font)[1]));
             return realFillText.call(this, text, ...rest);
         };""")
     page = context.new_page()
@@ -216,6 +218,8 @@ def smoke(browser, site, artifacts=None):
         assert unpack(">II", graphic[16:24]) == (1200, 675)
         assert graphic != png
         assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')") == (kind != "bubble")
+        # Every card text stays legible at Discord's preview size.
+        assert page.evaluate("Math.min(...window.canvasSizes)") >= 38
         if artifacts:
             (artifacts / filename).write_bytes(graphic)
     assert page.evaluate("graphicSnapshot.rootingWeek") == 12

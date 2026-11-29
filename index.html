@@ -1929,147 +1929,158 @@ function drawGraphic(canvas, kind, snapshot) {
   const c = canvas.getContext('2d');
   const {r,team:m,mode,cut,bracket,rooting,rootingWeek,selected,source,inputs,picks} = snapshot;
   const {accent} = graphicFormats[kind];
-  const ink = '#effbf9', muted = '#a5c0c7';
-  const mono = 'ui-monospace, Menlo, Consolas, monospace';
+  const ink = '#effbf9', muted = '#a5c0c7', panel = '#132832', amber = '#ffd080', red = '#ff9292';
   const sans = '"SWAD Display", system-ui, sans-serif';
   const digits = mode === 'exact' ? 1 : 0;
   const pct = (lo,hi,n) => percent(lo,hi,n,digits);
-  const model = mode === 'exact' ? 'Exact outcome share' : 'Simulated playoff chance';
-  const dataNote = inputs === source ? source : `Inputs: ${inputs} · ${source}`;
-  function label(value, x, y, size, color = ink, weight = 700, family = sans, maxWidth = 1080) {
+  // Discord previews a 1200 px card at roughly 330–550 px wide; 38 px keeps every text about 10 px tall or more.
+  const MIN = 38;
+  function label(value, x, y, size, color = ink, weight = 750, maxWidth = 1088, align = 'left') {
     c.fillStyle = color;
-    c.font = `${weight} ${size}px ${family}`;
+    c.font = `${weight} ${Math.max(size, MIN)}px ${sans}`;
+    c.textAlign = align;
     c.fillText(value, x, y, maxWidth);
+    c.textAlign = 'left';
+  }
+  function measure(value, size, weight = 750) {
+    c.font = `${weight} ${Math.max(size, MIN)}px ${sans}`;
+    return c.measureText(value).width;
   }
   function rect(x, y, w, h, color) { c.fillStyle = color; c.fillRect(x,y,w,h); }
+  function chip(value, x, y, color) {
+    const w = measure(value, 38, 800) + 44;
+    c.strokeStyle = color;
+    c.lineWidth = 3;
+    c.beginPath();
+    if (c.roundRect) c.roundRect(x, y, w, 58, 29); else c.rect(x, y, w, 58);
+    c.stroke();
+    label(value, x + 22, y + 42, 38, color, 800);
+  }
+  function footer(left, right) {
+    rect(0,595,1200,80,'#0a121b');
+    const rightWidth = Math.min(measure(right, 38, 650), 560);
+    label(right, 1144, 648, 38, right.startsWith('ESPN delayed') ? amber : muted, 650, 560, 'right');
+    label(left, 56, 648, 38, muted, 650, 1088 - rightWidth - 36);
+  }
+  function title(value) { label(value, 56, 112, 62, ink, 850, 760); }
+  function caption(value) { label(value, 58, 170, 38, accent, 700, 1086); }
+
   const bg = c.createLinearGradient(0,0,1200,675);
   bg.addColorStop(0,'#142d33'); bg.addColorStop(.55,'#111d2a'); bg.addColorStop(1,'#080f17');
   rect(0,0,1200,675,bg);
   c.strokeStyle = '#ffffff10';
+  c.lineWidth = 1;
   for (let x = 0; x < 1200; x += 32) {
     c.beginPath(); c.moveTo(x,0); c.lineTo(x,675); c.stroke();
   }
   // The bubble race uses official or live standings only, so it never carries the scenario tag.
   const scenario = picks > 0 && kind !== 'bubble';
-  rect(0,0,1200,8,scenario ? '#ffd080' : accent);
+  rect(0,0,1200,10,scenario ? amber : accent);
   if (scenario) {
     const tag = `SCENARIO · ${picks} ${picks === 1 ? 'PICK' : 'PICKS'}`;
-    c.font = `800 30px ${sans}`;
-    const width = c.measureText(tag).width + 36;
-    rect(1144 - width,40,width,50,'#ffd080');
-    label(tag,1162 - width,76,30,'#1c1606',800);
+    const w = measure(tag, 38, 800) + 36;
+    rect(1144 - w,46,w,56,amber);
+    label(tag,1162 - w,87,38,'#1c1606',800);
+  } else {
+    label('SWAD PLAYOFFS',1144,86,38,muted,700,360,'right');
   }
-  rect(56,55,18,18,kind === 'bubble' || kind === 'bracket' ? accent : T[m].c);
-  label('SWAD PLAYOFF MACHINE', 90, 72, 22, muted, 700, mono);
+  const scenarioNote = 'Your picks · not actual results';
 
   if (kind === 'bubble') {
-    label('Race for the sixth seed',55,147,62,ink,850);
-    const caption = cut.live ? `If live scores hold · Week ${cut.week} · ${cut.liveCount} in progress` : cutCaption(cut);
-    label(caption,57,193,23,accent,700,mono);
-    let y = 216;
+    title('Race for the sixth seed');
+    caption(cut.live ? `If live scores hold · Week ${cut.week} · ${cut.liveCount} in progress` : cutCaption(cut));
+    let y = 192;
     const rows = cut.table.order.slice(PLAYOFFS-2, PLAYOFFS+2);
     const boundary = rows.find(team => cut.position[team] !== 'in');
     for (const team of rows) {
       if (team === boundary) {
-        const caption = cut.tied ? 'TIEBREAK AT THE CUT' : 'SIXTH-SEED CUT LINE';
-        label(caption,57,y+13,17,accent,700,mono);
-        rect(310,y+8,833,1,accent);
-        y += 25;
+        label(cut.tied ? 'TIEBREAK AT THE CUT' : 'SIXTH-SEED CUT LINE',58,y+36,38,accent,700,460);
+        rect(540,y+22,604,2,accent);
+        y += 48;
       }
-      rect(57,y,1086,69,team === m ? '#254044' : '#152630');
-      rect(57,y,4,69,team === m ? accent : T[team].c);
-      label(seedLabel(cut.table,team),75,y+44,28,accent,800,mono,112);
-      label(teamName(team),197,y+44,34,ink,800,sans,395);
-      label(cut.table.records[team],630,y+44,25,ink,700,mono,115);
-      label(cutPosition(cut,team),766,y+44,21,muted,700,mono,159);
-      label(fmt(cut.table.pf[team]/100)+' PF',938,y+44,22,ink,700,mono,190);
-      y += 76;
+      rect(56,y,1088,72,team === m ? '#254044' : '#152630');
+      rect(56,y,6,72,team === m ? accent : T[team].c);
+      label(seedLabel(cut.table,team),78,y+50,38,accent,800,100);
+      label(teamName(team),190,y+51,44,ink,800,360);
+      label(cut.table.records[team],570,y+50,38,ink,700,120);
+      label(cutPosition(cut,team),700,y+50,38,muted,700,210);
+      label(fmt(cut.table.pf[team]/100)+' PF',1124,y+50,38,ink,700,220,'right');
+      y += 78;
     }
     const extra = cut.rows.length - rows.length;
-    const selectedLine = `${teamName(m)} · ${seedLabel(cut.table,m)} in this snapshot` +
-      (extra > 0 ? ` · ${extra} more ${extra === 1 ? 'team' : 'teams'} in the full cut line` : '');
-    label(selectedLine,57,596,23,muted,700,mono);
-    label(source,57,634,20,muted,650,mono);
+    footer(`${teamName(m)} · ${seedLabel(cut.table,m)}` + (extra > 0 ? ` · ${extra} more tied` : ''), source);
     return;
   }
 
   if (kind === 'bracket') {
-    label('Projected bracket',55,147,62,ink,850);
-    label(bracket.guesses ? `${bracket.guesses} unlocked games filled by projected favorites` : 'All matchups selected',
-      57,193,23,accent,700,mono);
-    const matchups = bracketMatchups(bracket);
-    matchups.forEach(({label:round,slots},j) => {
-      const x = j%2 ? 612 : 57, top = j < 2 ? 220 : 372, height = j < 2 ? 132 : 205;
-      rect(x,top,531,height,'#142832');
-      rect(x,top,531,3,slots.length === 1 ? accent : '#405b69');
-      label(round.toUpperCase(),x+25,top+37,21,muted,700,mono);
+    title('Projected bracket');
+    caption(bracket.guesses ? `${bracket.guesses} open games filled by projected favorites` : 'All matchups selected');
+    bracketMatchups(bracket).forEach(({label:round,slots},j) => {
+      const x = j%2 ? 612 : 56, top = j < 2 ? 196 : 342, height = j < 2 ? 132 : 230;
+      rect(x,top,532,height,'#142832');
+      rect(x,top,532,4,slots.length === 1 ? accent : '#405b69');
+      label(round.toUpperCase(),x+24,top+50,38,muted,700,480);
       slots.forEach(({rank,team},i) => {
-        label('#'+(rank+1),x+25,top+89+68*i,28,accent,800,mono);
-        label(team == null ? 'Tiebreak unresolved' : teamName(team),x+100,top+89+68*i,35,ink,800,sans,405);
-        if (i === 0 && slots.length > 1) rect(x+24,top+110,483,1,'#405b69');
+        const y = top + 110 + 88*i;
+        label('#'+(rank+1),x+24,y,44,accent,800,80);
+        label(team == null ? 'Tiebreak unresolved' : teamName(team),x+104,y,44,ink,800,404);
+        if (i === 0 && slots.length > 1) rect(x+24,y+26,484,2,'#405b69');
       });
     });
-    label(`Illustrative · ${mode === 'exact' ? 'Known PF only' : 'Simulated scores'} · Inputs: ${inputs}`,
-      57,634,19,muted,650,mono);
+    footer(scenario ? `Illustration · ${scenarioNote}`
+      : `Illustration · ${mode === 'exact' ? 'known PF only' : 'simulated scores'} · ${inputs}`, source);
     return;
   }
 
   if (kind === 'rooting') {
-    label(rootingWeek ? `Week ${rootingWeek} rooting guide` : 'Rooting guide',55,147,62,ink,850);
-    label(`${teamName(m)} · ${model}`,57,193,24,accent,700,sans);
-    if (rooting.length === 0) label('All matchups in this view are locked.',57,302,36,ink,800);
+    title(rootingWeek ? `Week ${rootingWeek} rooting guide` : 'Rooting guide');
+    caption(`${teamName(m)} · ${mode === 'exact' ? 'playoff share' : 'playoff chance'} by winner`);
+    if (rooting.length === 0) label('All matchups in this view are locked.',58,300,44,ink,800);
     rooting.forEach((edge,j) => {
-      const game = G[edge.i], y = 218 + 125*j;
-      const options = [[game.a,edge.a],[game.b,edge.b]];
+      const game = G[edge.i], y = 192 + 128*j;
+      const options = [[game.a,edge.a,0],[game.b,edge.b,1]];
       if (edge.side === 1) options.reverse();
-      rect(57,y,1086,112,'#152830');
-      label('WEEK '+game.w,80,y+33,19,muted,700,mono);
-      label(edge.side < 0 ? 'No clear edge' : `+${edge.swing.toFixed(1)} pp`,926,y+33,22,accent,800,mono,193);
-      options.forEach(([team,[total,lo,hi]],i) => {
-        const x = i ? 619 : 81, color = i || edge.side < 0 ? ink : accent;
-        label(`Win by ${teamName(team)}`,x,y+62,24,muted,650,sans,475);
-        label(pct(lo,hi,total),x,y+99,34,color,850,sans,480);
+      rect(56,y,1088,116,'#152830');
+      label('W'+game.w,80,y+72,38,muted,700,90);
+      options.forEach(([team,[total,lo,hi],side],i) => {
+        const x = i ? 670 : 196;
+        label(`${teamName(team)} wins`,x,y+46,38,muted,700,440);
+        label(pct(lo,hi,total),x,y+100,52,side === edge.side ? accent : ink,850,440);
       });
     });
-    label(`${mode === 'exact' ? 'Playoff share' : 'Playoff chance'} by winner · ${dataNote}`,57,634,20,muted,650,mono);
+    footer(scenario ? scenarioNote : `Inputs: ${inputs}`, source);
     return;
   }
 
-  const n = r.count;
-  label(teamName(m),55,157,62,ink,850);
-  label(model.toUpperCase(),57,215,21,muted,700,mono);
-  label(pct(r.play[m],r.playMax[m],n),50,379,146,accent,850,sans,690);
-  rect(57,402,650,10,'#344955');
-  rect(57,402,650*r.playMax[m]/n,10,'#4d8b86');
-  rect(57,402,650*r.play[m]/n,10,accent);
-  rect(764,198,379,216,'#132832');
-  label('FIRST-ROUND BYE',787,236,19,muted,700,mono);
-  label(pct(r.bye[m],r.byeMax[m],n),784,292,48,ink,850,sans,330);
-  label('PLAYOFF SEEDS',787,334,18,muted,700,mono);
-  for (let j = 0; j < PLAYOFFS; j++) {
-    const x = 789 + j*55;
-    rect(x,367,44,5,'#3a505a');
-    rect(x,367,44*r.seedMax[m][j]/n,5,'#4d8b86');
-    rect(x,367,44*r.seed[m][j]/n,5,accent);
-    label('#'+(j+1),x,394,17,ink,700,mono);
-  }
+  // Team outlook.
+  const n = r.count, value = pct(r.play[m],r.playMax[m],n), range = value.includes('–');
+  rect(56,48,14,64,T[m].c);
+  label(teamName(m),90,106,72,ink,850,640);
+  label(mode === 'exact' ? 'MAKES PLAYOFFS IN' : 'SIMULATED PLAYOFF CHANCE',58,186,38,muted,700,680);
+  label(value,48,range ? 340 : 372,range ? 150 : 210,accent,850,690);
+  const status = r.statuses[m];
+  chip(status.toUpperCase(),58,400,status === 'Clinched' ? accent : status === 'Eliminated' ? red : amber);
+  if (r.play[m] !== r.playMax[m]) label('Points-for tie at the cutoff',58,516,38,muted,650,680);
+  rect(760,150,384,400,panel);
+  label('BYE',788,196,38,muted,700,328);
+  label(pct(r.bye[m],r.byeMax[m],n),788,256,56,ink,850,328);
+  rect(788,276,328,2,'#2c4652');
   const edge = rooting.find(g => g.side >= 0);
-  rect(57,452,1086,126,'#132832');
   if (edge) {
-    const game = G[edge.i];
-    label(`WEEK ${game.w} · BIGGEST SWING`,81,489,19,muted,700,mono);
-    const options = [[game.a,edge.a],[game.b,edge.b]];
-    if (edge.side === 1) options.reverse();
-    options.forEach(([team,[total,lo,hi]],i) => {
-      label(`Win by ${teamName(team)} · ${pct(lo,hi,total)}`,81+i*420,544,31,i ? ink : accent,800,sans,395);
+    const game = G[edge.i], own = game.a === m || game.b === m;
+    const sides = [[game.a,edge.a,0],[game.b,edge.b,1]];
+    if (own && game.b === m) sides.reverse();
+    label(`WEEK ${game.w} · BIGGEST SWING`,788,324,38,muted,700,328);
+    sides.forEach(([team,[total,lo,hi],side],j) => {
+      const y = 370 + 96*j;
+      label(own ? (team === m ? 'Win' : 'Loss') : `${teamName(team)} wins`,788,y,38,muted,700,328);
+      label(pct(lo,hi,total),788,y+50,46,side === edge.side ? accent : ink,850,328);
     });
-    label(`+${edge.swing.toFixed(1)} pp`,954,544,31,accent,800,mono,162);
   } else {
-    label('SELECTED TEAM PATH',81,489,19,muted,700,mono);
-    label(selected.join('   /   ') || 'No clear rooting edge',81,545,36,ink,800);
+    label('YOUR PICKS',788,324,38,muted,700,328);
+    (selected.length ? selected.slice(0,3) : ['No clear edge']).forEach((line,j) => label(line,788,376 + 54*j,44,ink,800,328));
   }
-  label(`${r.statuses[m]} · ${dataNote}`,57,630,21,muted,700,mono,805);
-  if (r.play[m] !== r.playMax[m]) label('PF TIE UNRESOLVED',881,630,19,muted,700,mono,260);
+  footer(scenario ? scenarioNote : `${mode === 'exact' ? 'Exact outcome share' : 'Simulation'} · ${inputs}`, source);
 }
 
 let graphicFile, graphicUrl, graphicSnapshot, graphicGeneration = 0;
