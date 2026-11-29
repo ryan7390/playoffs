@@ -476,9 +476,6 @@ label {font-size:13px;color:var(--mut)}
 .controls label {display:flex;align-items:center;gap:5px}
 .controls input[type=number] {width:76px}
 .note {padding:10px;border:1px solid #554b32;border-radius:9px;color:#ffe1a6;background:#27271e;font-size:12px}
-.seedgrid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:10px}
-.seed {padding:8px 2px;text-align:center;border:1px solid var(--edge);border-radius:7px;background:#111c29;overflow-wrap:anywhere}
-.seed b {display:block;font-size:14px}
 .footer {padding:20px 0 36px;font-size:12px;color:var(--mut)}
 a {color:var(--blue)}
 textarea {width:100%;min-height:100px;background:#111c29;color:var(--txt);border:1px solid var(--edge);
@@ -518,8 +515,9 @@ header {background:linear-gradient(105deg,#111d2a 20%,#172f33 100%);padding:14px
 .feed-pill[data-state=delayed] {color:var(--amber);border-color:#6b5a2f;background:#2b2614}
 .data-label.is-delayed {color:var(--amber);border-color:#6b5a2f}
 .toolbar {gap:8px}
-.team-controls,.share-actions {display:flex;align-items:center;gap:8px}
-.team-controls label {flex:none}
+.header-actions {display:flex;align-items:center;gap:8px;flex:none}
+.share-button {display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 14px;background:#74e1b6;color:#102b24;border:0;font-weight:800}
+.share-button:disabled {opacity:.55}
 .toolbar button,.toolbar select {min-height:44px}
 button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3}
 .dashboard-grid,.content-layout {display:grid;gap:16px;margin-bottom:18px}
@@ -535,31 +533,44 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .score-head h2 {margin:0;font:850 clamp(23px,5vw,34px)/1.1 var(--number);overflow-wrap:anywhere}
 .team-mark {width:10px;height:10px;flex:none;background:var(--team-tone,var(--score));border-radius:2px}
 .status {border:1px solid currentColor;border-radius:99px;padding:3px 8px;font:700 11px var(--mono)}
-.score-main {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;margin:14px 0 10px}
-.score-main small,.seed-lanes small,.root-card .row small,.next-week {font:700 11px var(--mono);letter-spacing:.035em;text-transform:uppercase}
+.score-identity {position:relative;min-height:44px;border-radius:8px}
+.team-caret {flex:none;color:var(--mut);font-size:16px}
+.score-identity:hover .team-caret {color:var(--txt)}
+/* The native select covers the heading so the team name itself opens the picker. */
+.team-picker {position:absolute;inset:0;width:100%;height:100%;min-height:44px;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:16px}
+.score-identity:has(.team-picker:focus-visible) {outline:2px solid var(--blue);outline-offset:3px}
+.score-model {display:block;margin-top:14px}
+.score-model,.score-facts dt,.next-out small,.seed-lanes small,.root-card .row small,.next-week {font:700 11px var(--mono);letter-spacing:.035em;text-transform:uppercase}
 .score-detail {margin-top:5px;font-size:12px;color:var(--mut)}
 .display-number {font:900 clamp(56px,12vw,107px)/.93 var(--number);letter-spacing:-.035em;color:var(--score);
   font-variant-numeric:tabular-nums;margin:7px 0 9px;white-space:nowrap}
 .display-number span {font-size:.51em;margin-left:.1em;vertical-align:.14em}
 .display-number.is-range {font-size:clamp(27px,6vw,53px)}
 .display-number.is-range b {white-space:normal;overflow-wrap:anywhere}
-.score-side {border-left:1px solid #466170;padding-left:11px;display:grid;gap:4px;align-content:start}
-.score-side strong {font:850 clamp(22px,4vw,32px)/1 var(--number);font-variant-numeric:tabular-nums;margin-bottom:5px}
-.score-side b {font:700 13px var(--mono)}
+.score-facts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0 10px;border-block:1px solid #3a5662}
+.score-facts div {min-width:0;padding:8px 0 8px 10px;border-left:1px solid #3a5662}
+.score-facts div:first-child {padding-left:0;border-left:0}
+.score-facts dt {color:var(--mut)}
+.score-facts dd {margin:3px 0 0;font:850 clamp(20px,4vw,28px)/1.1 var(--number);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .score-meta {display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;min-height:24px}
 .data-label {font:700 11px var(--mono);color:var(--mut);border:1px solid #47606a;border-radius:5px;padding:4px 6px}
 .data-label.is-scenario {color:#dcf9ff;border-color:#6795af;background:#223950}
-.model-jump {margin-left:auto;padding:3px 0;min-height:44px;background:none;border:0;color:var(--blue);font-size:12px}
 .score-change {border-radius:5px;padding:4px 6px;font:700 11px var(--mono);background:#103b33;color:var(--score)}
 .score-change.is-down {background:#482833;color:var(--red)}
 .next-matchup {margin-top:12px;padding:8px 0 2px;border-top:1px solid #3a5662}
-.next-matchup button {text-align:left;background:#142730;display:flex;justify-content:space-between;align-items:center;
-  gap:7px;width:100%;min-height:48px;padding:8px 10px;border-color:#365664}
+.next-matchup button {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;text-align:left;background:#142730;
+  width:100%;min-height:48px;padding:9px 10px 10px;border-color:#365664}
 .next-matchup button:hover {border-color:var(--score)}
-.next-lean {display:block;font:850 18px var(--number);margin:3px 0 0;overflow-wrap:anywhere}
+.next-week,.next-lean,.next-outcomes {grid-column:1}
+.next-lean {display:block;font:850 18px var(--number);margin:2px 0 0;overflow-wrap:anywhere}
 .next-week {display:block;color:var(--mut)}
-.next-matchup .delta {flex:none}
-.next-open {color:var(--mut);font-weight:850}
+.next-outcomes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:6px}
+.next-out {display:grid;gap:2px;min-width:0}
+.next-out small {color:var(--mut);overflow-wrap:anywhere}
+.next-out b {font:850 24px/1.05 var(--number);font-variant-numeric:tabular-nums}
+.next-out.is-good b {color:var(--score)}
+.next-out.is-bad b {color:var(--red)}
+.next-open {grid-column:2;grid-row:1 / span 3;align-self:center;color:var(--blue);font-size:24px;line-height:1}
 .prob-track {position:relative;height:5px;background:#3a505a;border-radius:99px;overflow:hidden}
 .prob-track i,.prob-track b {position:absolute;inset:0 auto 0 0;background:var(--score);border-radius:inherit}
 .prob-track i {background:#4e8e88}
@@ -576,10 +587,9 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   .seed-lanes b {font-size:10px}
 }
 @container (max-width:285px) {
-  .score-main {gap:7px}
   .display-number.is-range {font-size:clamp(19px,8cqi,24px)}
-  .score-main small,.seed-lanes small {font-size:10px}
-  .score-side {padding-left:8px}
+  .score-model,.score-facts dt,.next-out small,.seed-lanes small {font-size:10px}
+  .score-facts div {padding-left:7px}
   .score-change {font-size:10px}
 }
 @media (prefers-reduced-motion:no-preference) {
@@ -619,12 +629,15 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .download {display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--edge);border-radius:9px}
 @media(max-width:760px) {
   .dashboard-grid,.content-layout {grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:12px}
-  .masthead {align-items:flex-start}
+  .masthead .eyebrow {display:none}
+  .masthead h1 {font-size:clamp(20px,6vw,28px);line-height:1.02}
+  .header-actions {gap:6px}
   .pick-toolbar {gap:6px}
   .pick-toolbar button {font-size:12px;min-height:44px}
-  .toolbar select {font-size:16px;max-width:min(100%,230px)}
-  .team-controls {width:100%}
-  .team-controls select {flex:1;min-width:0;max-width:none}
+}
+@media(max-width:420px) {
+  .share-button {width:44px;padding:0;justify-content:center}
+  .share-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 @media print {.graphic-dialog {display:none}}
 
@@ -633,7 +646,6 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .section-nav button {flex:1;min-width:0;min-height:40px;padding:4px;font-size:13px;background:#182839}
 .section-nav button:hover {background:#223747}
 .section-nav button[aria-current="location"] {background:#254449;border-color:#6ac5ad;color:#e0fff4}
-.dashboard-toolbar {margin:10px 0}
 .visually-hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 [data-section],.game {scroll-margin-top:68px}
 [data-section] h2:focus,.game:focus {outline:2px solid var(--blue);outline-offset:4px;border-radius:3px}
@@ -685,13 +697,8 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   :root {--bottom-nav-space:calc(62px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:var(--bottom-nav-space)}
   main.wrap {padding-bottom:var(--bottom-nav-space)}
   header {padding:9px 0}
-  .masthead .eyebrow {font-size:10px;letter-spacing:.14em}
   .feed-pill {padding:4px 8px;font-size:11px}
   .dashboard-grid {margin-bottom:12px}
-  .dashboard-toolbar {row-gap:5px}
-  .dashboard-toolbar label {font-size:12px}
-  .dashboard-toolbar .share-actions {gap:5px}
-  .dashboard-toolbar .share-actions button {padding:4px 9px}
   [data-section],.game {scroll-margin-top:10px}
   .section-nav {position:fixed;inset:auto 0 0;margin:0;border-radius:0;gap:5px;
     padding:7px max(8px,env(safe-area-inset-right,0px)) calc(7px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));
@@ -718,54 +725,50 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 }
 @media print {.scenario-bar {position:static;box-shadow:none}.scenario-actions {display:none}}
 </style></head><body>
-<header><div class="wrap masthead"><div><div class="eyebrow">SWAD League</div>
-<h1>Playoff Machine<span class="green">.</span></h1></div><span class="feed-pill" id="syncstamp" data-state="checking">Checking ESPN…</span></div></header>
+<header><div class="wrap masthead"><div class="brand"><div class="eyebrow">SWAD League</div>
+<h1>Playoff Machine<span class="green">.</span></h1></div>
+<div class="header-actions"><span class="feed-pill" id="syncstamp" data-state="checking">Checking ESPN…</span>
+  <button type="button" id="shareGraphic" class="share-button" disabled><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span class="share-label">Share</span></button></div></div></header>
 <main class="wrap">
   <nav class="section-nav" aria-label="Jump to playoff section">
     <button type="button" data-jump="team-outlook" aria-current="location">Outlook</button>
     <button type="button" data-jump="playoff-cut">Cut line</button>
     <button type="button" data-jump="watch-games">Watch</button>
-    <button type="button" data-jump="matchup-picks">Picks</button>
+    <button type="button" data-jump="more">More</button>
   </nav>
   <div id="scenario-bar" class="scenario-bar" role="region" aria-label="Scenario picks" hidden>
     <span id="scenario-text"></span>
     <span class="scenario-actions"><button type="button" id="scenario-keep" hidden>Keep</button>
       <button type="button" id="show-actual">Show actual</button><button type="button" id="actual-undo" hidden>Undo</button></span>
   </div>
-  <div class="toolbar dashboard-toolbar">
-    <div class="team-controls"><label for="team">View team</label><select id="team"></select></div><div class="spacer"></div>
-    <div class="share-actions"><button id="share" disabled>Share scenario</button><button id="shareGraphic" class="primary" disabled>Share graphic</button></div>
-  </div>
   <div id="toast" role="status"></div>
   <div class="dashboard-grid">
     <div id="team-outlook" class="dashboard-stack" data-section data-nav-section>
       <section id="kpis" class="scoreboard panel" aria-labelledby="score-team" aria-busy="true">
         <div class="score-head">
-          <div class="score-identity"><span class="team-mark" aria-hidden="true"></span><h2 id="score-team" tabindex="-1">Team outlook</h2></div>
+          <div class="score-identity"><span class="team-mark" aria-hidden="true"></span><h2 id="score-team" tabindex="-1">Team outlook</h2>
+            <span class="team-caret" aria-hidden="true">▾</span><select id="team" class="team-picker" aria-label="View team"></select></div>
           <span id="score-status" class="status" hidden></span>
         </div>
-        <div class="score-main">
-          <div>
-            <small id="score-model">Playoff outlook</small>
-            <div id="score-number" class="display-number"><b>—</b><span hidden>%</span></div>
-            <div id="score-track" class="prob-track" aria-hidden="true"><i style="width:0"></i><b style="width:0"></b></div>
-            <div id="score-detail" class="score-detail" hidden></div>
-          </div>
-          <div class="score-side">
-            <small>First-round bye</small><strong id="score-bye">—</strong>
-            <small>ESPN odds · Week 11</small><b id="score-espn">—</b>
-          </div>
-        </div>
+        <small id="score-model" class="score-model">Playoff outlook</small>
+        <div id="score-number" class="display-number"><b>—</b><span hidden>%</span></div>
+        <div id="score-track" class="prob-track" aria-hidden="true"><i style="width:0"></i><b style="width:0"></b></div>
+        <div id="score-detail" class="score-detail" hidden></div>
+        <dl class="score-facts">
+          <div><dt>Bye</dt><dd id="score-bye">—</dd></div>
+          <div><dt>Now</dt><dd id="score-now">—</dd></div>
+          <div><dt>ESPN · Wk 11</dt><dd id="score-espn">—</dd></div>
+        </dl>
         <div class="score-meta">
           <span id="score-source" class="data-label">Week 11 baseline</span>
           <span id="score-change" class="score-change" hidden></span>
-          <button type="button" class="model-jump" data-jump="model-settings">Model settings</button>
         </div>
         <div class="visually-hidden" id="score-announcement" role="status"></div>
         <div id="next-matchup" class="next-matchup" hidden>
           <button type="button" id="next-game">
-            <span><small class="next-week"></small><b class="next-lean"></b></span>
-            <span class="delta"></span><span class="next-open" aria-hidden="true">→</span>
+            <small class="next-week"></small><b class="next-lean"></b>
+            <span class="next-outcomes"><span class="next-out"><small></small><b></b></span><span class="next-out"><small></small><b></b></span></span>
+            <span class="next-open" aria-hidden="true">›</span>
           </button>
         </div>
         <details class="seeding-panel"><summary>Seed breakdown</summary><div id="score-seeds" class="seed-lanes"></div></details>
@@ -776,16 +779,6 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
           <span id="path-message" role="status"></span><button id="undo-path" class="small" type="button" hidden>Undo</button>
         </div>
         <div id="qualification-body" aria-live="polite"></div>
-      </section>
-      <section id="model-settings" class="panel model-box" data-section aria-label="Scoring model" tabindex="-1">
-        <div class="tabs"><button id="exact" aria-pressed="true">Exact outcomes</button><button id="sim" aria-pressed="false">Scoring simulation</button></div>
-        <div id="modelnote" class="muted"></div>
-        <div class="controls" id="simcontrols" hidden>
-          <label>Weekly SD <input id="sd" type="number" min="8" max="60" step="1" value="24"></label>
-          <label>Runs <select id="runs"><option value="10000">10,000</option><option value="30000">30,000</option></select></label>
-          <button id="rerun" class="small">Recalculate</button>
-        </div>
-        <p class="note" id="live">Checking ESPN scores…</p>
       </section>
     </div>
     <div class="dashboard-stack">
@@ -811,8 +804,19 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
       </section>
     </div>
   </div>
-  <div class="content-layout">
+  <div id="more" class="content-layout" data-section data-nav-section>
     <div class="stack">
+      <section id="model-settings" class="panel model-box" data-section aria-labelledby="model-heading">
+        <h2 id="model-heading" tabindex="-1">Scoring model</h2>
+        <div class="tabs"><button id="exact" aria-pressed="true">Exact outcomes</button><button id="sim" aria-pressed="false">Scoring simulation</button></div>
+        <div id="modelnote" class="muted"></div>
+        <div class="controls" id="simcontrols" hidden>
+          <label>Weekly SD <input id="sd" type="number" min="8" max="60" step="1" value="24"></label>
+          <label>Runs <select id="runs"><option value="10000">10,000</option><option value="30000">30,000</option></select></label>
+          <button id="rerun" class="small">Recalculate</button>
+        </div>
+        <p class="note" id="live">Checking ESPN scores…</p>
+      </section>
       <section id="matchup-picks" class="panel" data-section data-nav-section><h2 tabindex="-1">Matchup picks</h2>
         <p class="score-help">Tap a team to lock a win. Tap it again to unlock.</p>
         <div class="toolbar pick-toolbar">
@@ -826,6 +830,18 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
         <p class="score-help">Records and PF are through Week 11. Edit team ratings to change the simulation.</p>
         <div class="scroll" id="dataedit"></div><button id="resetRatings" class="small">Reset scoring ratings</button>
       </section>
+      <section class="panel">
+        <details><summary>How the numbers work</summary>
+          <p><b>Exact outcomes.</b> Each unlocked game contributes two equally weighted winner choices. Pick Tie to include a specific tie. Exact PF includes the baseline and entered or official scores. Clinch and elimination checks allow unpicked ties too. With incomplete scores, they use records alone.</p>
+      <p><b>Scoring simulation.</b> Team ratings start at 75% season points per game and 25% league points per game. Current-week forecasts use available ESPN projections. Actual points set a score floor, and the score spread shrinks as that floor approaches the forecast. This is an approximation for remaining uncertainty. Locked wins use conditional score sampling. Locked ties use a shared score centered on the simulated equal-score outcome. Simulations are seeded for repeatability.</p>
+      <p><b>Seeding.</b> Record comes first, then PF. The app displays a range when the next tiebreaker is unknown. ESPN comparison odds come from the Week 11 snapshot. <a href="https://support.espn.com/hc/en-us/articles/4669389557140-Regular-Season-Tiebreakers">ESPN seeding rules</a></p>
+        </details>
+        <details><summary>Load or copy a scenario code</summary>
+          <textarea id="code" aria-label="Scenario code" placeholder="Paste a scenario code here"></textarea>
+          <div class="toolbar"><button id="copyCode">Copy code</button><button id="loadCode">Load code</button></div>
+          <small>Scenario codes carry your picks and ratings. Each copy uses its own latest ESPN feed.</small>
+        </details>
+      </section>
     </div>
     <div class="stack">
       <section class="panel"><h2>League playoff picture</h2><div class="scroll" id="odds"></div></section>
@@ -837,22 +853,10 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
       <section class="panel"><h2>Points-for race</h2><div id="pfrace"></div><small>Positive gap means you trail that team. Compare when records tie.</small></section>
     </div>
   </div>
-  <section class="panel">
-    <details><summary>How the numbers work</summary>
-      <p><b>Exact outcomes.</b> Each unlocked game contributes two equally weighted winner choices. Pick Tie to include a specific tie. Exact PF includes the baseline and entered or official scores. Clinch and elimination checks allow unpicked ties too. With incomplete scores, they use records alone.</p>
-      <p><b>Scoring simulation.</b> Team ratings start at 75% season points per game and 25% league points per game. Current-week forecasts use available ESPN projections. Actual points set a score floor, and the score spread shrinks as that floor approaches the forecast. This is an approximation for remaining uncertainty. Locked wins use conditional score sampling. Locked ties use a shared score centered on the simulated equal-score outcome. Simulations are seeded for repeatability.</p>
-      <p><b>Seeding.</b> Record comes first, then PF. The app displays a range when the next tiebreaker is unknown. ESPN comparison odds come from the Week 11 snapshot. <a href="https://support.espn.com/hc/en-us/articles/4669389557140-Regular-Season-Tiebreakers">ESPN seeding rules</a></p>
-    </details>
-    <details><summary>Load or copy a scenario code</summary>
-      <textarea id="code" aria-label="Scenario code" placeholder="Paste a scenario code here"></textarea>
-      <div class="toolbar"><button id="copyCode">Copy code</button><button id="loadCode">Load code</button><button id="copySummary">Copy text summary</button></div>
-      <small>Scenario codes carry your picks and ratings. Each copy uses its own latest ESPN feed.</small>
-    </details>
-  </section>
   <footer class="footer">SWAD Playoff Machine · Independently built · Not affiliated with ESPN</footer>
 </main>
 <dialog id="graphicDialog" class="graphic-dialog" aria-labelledby="graphicTitle">
-  <div class="row"><h2 id="graphicTitle">Share graphic</h2><form method="dialog"><button>Close</button></form></div>
+  <div class="row"><h2 id="graphicTitle">Share</h2><form method="dialog"><button>Close</button></form></div>
   <div id="graphicFormats" class="graphic-formats" role="group" aria-label="Graphic format">
     <button type="button" data-format="outlook" aria-pressed="true">Team outlook</button>
     <button type="button" data-format="bubble" aria-pressed="false">Bubble race</button>
@@ -862,7 +866,8 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
   <p id="graphicDescription" class="graphic-description muted" aria-live="polite"></p>
   <canvas id="graphic" width="1200" height="675" aria-label="Playoff outlook image preview"></canvas>
   <div class="toolbar"><button id="sendGraphic" class="primary" hidden>Share image</button>
-    <a id="downloadGraphic" class="download" download="swad-playoff-outlook.png" hidden>Download PNG</a></div>
+    <a id="downloadGraphic" class="download" download="swad-playoff-outlook.png" hidden>Download PNG</a>
+    <button type="button" id="share" disabled>Share link</button><button type="button" id="copySummary" disabled>Copy text</button></div>
   <p id="graphicStatus" role="status" class="muted"></p>
 </dialog>
 <script>
@@ -1687,6 +1692,8 @@ function renderScoreboard(change) {
   $('score-detail').hidden = !detail;
   $('score-bye').textContent = r ? percent(r.bye[team],r.byeMax[team],r.count) : '—';
   $('score-espn').textContent = T[team].espn+'%';
+  const standing = cutLineSnapshot(T,G,official,feed,false).standings;
+  $('score-now').textContent = `${seedLabel(standing,team)} · ${standing.records[team]}`;
   renderScoreSource();
 
   const badge = $('score-change');
@@ -1701,12 +1708,19 @@ function renderScoreboard(change) {
     candidate.side >= 0 && (!best || G[candidate.i].w < G[best.i].w) ? candidate : best, null);
   const next = $('next-game');
   if (edge) {
-    const {w,a,b} = G[edge.i];
-    const [favored,opponent] = edge.side === 0 ? [a,b] : [b,a];
+    const {w,a,b} = G[edge.i], own = a === team || b === team;
+    // Show both outcomes instead of a swing; the selected team's side comes first in its own game.
+    const sides = [[a,edge.a,0],[b,edge.b,1]];
+    if (own && b === team) sides.reverse();
     next.dataset.jump = 'game'+edge.i;
     next.querySelector('.next-week').textContent = `Next game to watch · Week ${w}`;
-    next.querySelector('.next-lean').textContent = teamName(favored) + ' over ' + teamName(opponent);
-    next.querySelector('.delta').textContent = edge.swing.toFixed(1)+' pp swing';
+    next.querySelector('.next-lean').textContent = `${teamName(sides[0][0])} vs. ${teamName(sides[1][0])}`;
+    next.querySelectorAll('.next-out').forEach((cell,j) => {
+      const [winnerTeam,[total,lo,hi],side] = sides[j];
+      cell.querySelector('small').textContent = own ? (winnerTeam === team ? 'Win' : 'Loss') : `${teamName(winnerTeam)} wins`;
+      cell.querySelector('b').textContent = percent(lo,hi,total);
+      cell.className = 'next-out ' + (side === edge.side ? 'is-good' : 'is-bad');
+    });
   }
   next.disabled = !edge;
   if (!edge && document.activeElement === next) $('score-team').focus({preventScroll:true});
@@ -1734,8 +1748,7 @@ function drawUI(change) {
       <thead><tr><th>Path</th><th>Playoffs</th><th>In by record</th></tr></thead><tbody>
       ${R.paths.map((p,i) => ({p,i})).filter(({p}) => p[0]).sort((a,b) => b.p[1]/b.p[0]-a.p[1]/a.p[0]).map(({p:[total,lo,hi,record],i}) =>
         `<tr><td><button class="small" data-path="${i}">${i.toString(3).padStart(3,'0').split('').map(x=>['L','W','T'][+x]).join(' – ')}</button></td><td>${esc(percent(lo,hi,total))}</td><td>${esc(percent(record,record,total))}</td></tr>`).join('')}
-      </tbody></table></div>
-    <div class="seedgrid">${R.seed[m].map((v,i) => `<div class="seed"><small>#${i+1}</small><b>${esc(percent(v,R.seedMax[m][i],n))}</b></div>`).join('')}</div>`;
+      </tbody></table></div>`;
 
   $('odds').innerHTML = '<table><thead><tr><th>Team</th><th>Official record</th><th>Playoffs</th><th>Bye</th><th>ESPN W11</th></tr></thead><tbody>' +
     T.map((_,i) => i).sort((a,b) => R.play[b]-R.play[a] || current.first[a]-current.first[b]).map(i =>
@@ -1877,6 +1890,7 @@ function summary() {
 async function copy(value) {
   try { await navigator.clipboard.writeText(value); update('Copied.'); }
   catch {
+    if ($('graphicDialog').open) $('graphicDialog').close();
     $('code').closest('details').open = true;
     $('code').value = value;
     $('code').focus();
