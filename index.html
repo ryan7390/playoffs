@@ -722,6 +722,18 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .cut-context {font-size:13px;border-left:2px solid var(--amber);padding-left:8px;margin:9px 0 3px}
 .graphic-formats {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .graphic-styles {padding-bottom:8px;border-bottom:1px solid var(--edge)}
+.luck-panel {border-top:3px solid #b38aff}
+.luck-hero {display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:4px 0 2px}
+.luck-hero b {font:900 clamp(34px,9vw,48px)/1 var(--number);letter-spacing:-.02em}
+.luck-hero b.is-bad {color:#ff8f8f} .luck-hero b.is-good {color:var(--score)}
+.luck-facts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.luck-facts div {background:#111c2780;border-radius:8px;padding:7px 8px;min-width:0}
+.luck-facts dt {font:700 11px var(--mono);color:var(--mut);text-transform:uppercase}
+.luck-facts dd {margin:2px 0 0;font:800 15px/1.25 var(--number);overflow-wrap:anywhere}
+.luck-chart {display:block;width:100%;height:auto;margin:4px 0}
+.luck-table td,.luck-table th {white-space:nowrap}
+.luck-help p {font-size:14px}
+@media(max-width:420px) {.luck-facts {grid-template-columns:repeat(2,minmax(0,1fr))}}
 .graphic-styles button {flex:1}
 .graphic-description {font-size:13px;margin:7px 0 0}
 @media(max-width:760px) {
@@ -875,6 +887,14 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
       </section>
     </div>
     <div class="stack">
+      <section id="luck" class="panel luck-panel" hidden><div class="panel-heading"><h2>Luck</h2>
+        <button type="button" class="small" data-graphic="luck" disabled>Share luck</button></div>
+        <div id="luck-body"></div>
+        <details class="luck-help"><summary>How luck is measured</summary>
+          <p><b>All-play record:</b> your record if you had played every other team every week. <b>Expected wins</b> turn that win rate into a record over the games actually played, and <b>luck</b> is actual wins minus expected wins.</p>
+          <p><b>Projection:</b> ESPN’s projected total for your starters that week. Scoring above it is a green bar; below it, red.</p>
+          <p>Completed weeks only, from ESPN’s official scores. Scenario picks don’t change luck.</p></details>
+      </section>
       <section class="panel"><h2>League playoff picture</h2><div class="scroll" id="odds"></div></section>
       <section class="panel"><div class="panel-heading"><h2>Projected bracket</h2>
         <button type="button" class="small" data-graphic="bracket" disabled>Share bracket</button></div>
@@ -902,6 +922,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
     <button type="button" data-format="path" aria-pressed="false">Path to playoffs</button>
     <button type="button" data-format="stakes" aria-pressed="false">Stakes</button>
     <button type="button" data-format="bracket" aria-pressed="false">Bracket</button>
+    <button type="button" data-format="luck" aria-pressed="false">Luck</button>
   </div>
   <p id="graphicDescription" class="graphic-description muted" aria-live="polite"></p>
   <canvas id="graphic" width="1200" height="675" aria-label="Playoff outlook image preview"></canvas>
@@ -1930,6 +1951,83 @@ function renderScoreboard(change) {
   $('score-seeds').parentElement.hidden = !r;
 }
 
+// Luck from completed weeks: all-play record (every team vs every other team each week),
+// expected wins from that rate, points against, and score versus ESPN's projection.
+function luckData() {
+  const rows = feed?.history ?? [];
+  if (!rows.length) return null;
+  const index = new Map(T.map((t,i) => [t.id, i]));
+  const weeks = [...new Set(rows.map(row => row.week))].sort((a,b) => a - b);
+  const teams = T.map(() => ({games:[], w:0, l:0, t:0, aw:0, al:0, at:0}));
+  for (const week of weeks) {
+    const scores = new Map();
+    for (const row of rows.filter(row => row.week === week)) {
+      const [a,b] = [index.get(row.homeId), index.get(row.awayId)];
+      [[a,b,0],[b,a,1]].forEach(([team,opp,side]) => {
+        const score = row.scores[side], oppScore = row.scores[1 - side];
+        teams[team].games.push({week, score, proj:row.projected[side], opp, oppScore});
+        teams[team][score > oppScore ? 'w' : score < oppScore ? 'l' : 't']++;
+        scores.set(team, score);
+      });
+    }
+    for (const [team,score] of scores) for (const [other,value] of scores) {
+      if (team !== other) teams[team][score > value ? 'aw' : score < value ? 'al' : 'at']++;
+    }
+  }
+  teams.forEach(team => {
+    const games = team.games.length, allPlay = team.aw + team.al + team.at;
+    team.expected = allPlay ? (team.aw + team.at / 2) / allPlay * games : 0;
+    team.luck = team.w + team.t / 2 - team.expected;
+    team.pa = games ? team.games.reduce((sum,g) => sum + g.oppScore, 0) / games : 0;
+    const projected = team.games.filter(g => g.proj != null);
+    team.vsProj = projected.length ? projected.reduce((sum,g) => sum + g.score - g.proj, 0) / projected.length : null;
+    team.worst = projected.reduce((low,g) => !low || g.score - g.proj < low.score - low.proj ? g : low, null);
+  });
+  const byPA = T.map((_,i) => i).sort((a,b) => teams[b].pa - teams[a].pa);
+  teams.forEach((team,i) => { team.paRank = byPA.indexOf(i) + 1; });
+  return {weeks, teams, last:weeks.at(-1)};
+}
+const winLoss = ({w,l,t}) => `${w}–${l}${t ? '–' + t : ''}`;
+const signed = (value, digits = 1) => (value > 0 ? '+' : value < 0 ? '−' : '') + Math.abs(value).toFixed(digits);
+const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+
+function luckChart(team) {
+  const games = team.games, top = Math.max(180, ...games.flatMap(g => [g.score, g.proj ?? 0])), low = 60;
+  const W = 320, H = 150, slot = W / games.length, y = v => H - 18 - (Math.max(v, low) - low) / (top - low) * (H - 30);
+  const bars = games.map((g,k) => {
+    const x = k * slot + slot * .18, w = slot * .64, good = g.proj == null || g.score >= g.proj;
+    const tick = g.proj == null ? '' : `<rect x="${x - 2}" y="${y(g.proj) - 1.5}" width="${w + 4}" height="3" fill="#ffffff" opacity=".9"/>`;
+    return `<rect x="${x}" y="${y(g.score)}" width="${w}" height="${H - 18 - y(g.score)}" rx="2" fill="${good ? '#35d07f' : '#ff5c6c'}"><title>Week ${g.week}: ${fmt(g.score)}${g.proj == null ? '' : ' vs ' + fmt(g.proj) + ' projected'}</title></rect>${tick}
+      ${k === 0 || k === games.length - 1 || (k + 1) % 4 === 0 ? `<text x="${x + w / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="#a7b6c9">W${g.week}</text>` : ''}`;
+  }).join('');
+  return `<svg class="luck-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(teamName(S.team))} weekly scores versus ESPN projections">${bars}</svg>`;
+}
+
+function renderLuck() {
+  const data = luckData(), panel = $('luck');
+  panel.hidden = !data?.teams[S.team].games.length;
+  if (panel.hidden) return;
+  const m = S.team, team = data.teams[m], worst = team.worst;
+  const tone = team.luck <= -0.5 ? 'is-bad' : team.luck >= 0.5 ? 'is-good' : '';
+  const order = T.map((_,i) => i).sort((a,b) => data.teams[a].luck - data.teams[b].luck);
+  $('luck-body').innerHTML = `<p class="muted">${text(m)} · through Week ${data.last}</p>
+    <div class="luck-hero"><b class="${tone}">${signed(team.luck)} wins</b><span>vs. all-play expectation</span></div>
+    <dl class="luck-facts">
+      <div><dt>Record</dt><dd>${winLoss(team)}</dd></div>
+      <div><dt>All-play</dt><dd>${winLoss({w:team.aw,l:team.al,t:team.at})}</dd></div>
+      <div><dt>Expected</dt><dd>${team.expected.toFixed(1)} wins</dd></div>
+      <div><dt>Pts against</dt><dd>${team.pa.toFixed(1)}/wk · ${ordinal(team.paRank)} most</dd></div>
+      <div><dt>vs projection</dt><dd>${team.vsProj == null ? '—' : signed(team.vsProj) + '/wk'}</dd></div>
+      <div><dt>Worst week</dt><dd>${worst ? `W${worst.week} · ${signed(worst.score - worst.proj, 0)}` : '—'}</dd></div>
+    </dl>
+    <small class="muted">Score each week (bars) vs. ESPN projection (white line)</small>${luckChart(team)}
+    <details><summary>League luck table</summary><div class="scroll"><table class="luck-table">
+      <thead><tr><th>Team</th><th>Record</th><th>All-play</th><th>Luck</th><th>Pts against</th></tr></thead><tbody>
+      ${order.map(i => { const t = data.teams[i]; return `<tr class="${i === m ? 'mine' : ''}"><td>${text(i)}</td><td>${winLoss(t)}</td>
+        <td>${winLoss({w:t.aw,l:t.al,t:t.at})}</td><td><b>${signed(t.luck)}</b></td><td>${t.pa.toFixed(1)}</td></tr>`; }).join('')}
+      </tbody></table></div></details>`;
+}
+
 function drawUI(change) {
   const R = result, m = S.team, n = R.count, current = cutLineSnapshot(T,G,official,feed,false).standings, C = projectedStandings();
   $('modelnote').textContent = S.mode === 'exact'
@@ -1938,6 +2036,7 @@ function drawUI(change) {
   renderScoreboard(change);
   renderQualification();
   renderGameOdds();
+  renderLuck();
 
   $('teamtitle').textContent = teamName(m)+' · scenario details';
   const winRows = R.by.map(([total,lo,hi],j) => ({total,lo,hi,w:j/2})).filter(row => row.total);
@@ -2111,7 +2210,8 @@ const graphicFormats = {
   bubble:{name:'Bubble race', file:'bubble-race', description:'Teams around sixth place, their records, and points-for.'},
   path:{name:'Path to the playoffs', file:'path-to-playoffs', description:'What guarantees a spot, your remaining games, and the other results to root for. Taller than the other cards.'},
   stakes:{name:'Stakes this week', file:'stakes-this-week', description:'The three open games this week that move the most teams’ playoff odds.'},
-  bracket:{name:'Projected bracket', file:'projected-bracket', description:'First-round byes and quarterfinals under the current picks.'}
+  bracket:{name:'Projected bracket', file:'projected-bracket', description:'First-round byes and quarterfinals under the current picks.'},
+  luck:{name:'Luck check', file:'luck-check', description:'Wins versus the all-play expectation, points against, and each week’s score against ESPN’s projection.'}
 };
 
 /* Share-card styles. Every card is laid out once against this kit: a style supplies the
@@ -2443,8 +2543,8 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
   // Team colors are tuned for dark cards; darken them on the light styles so text stays readable.
   const teamInk = t => st.light ? cardShade(T[t].c, .62) : T[t].c;
 
-  // The bubble race uses official or live standings only, so it never carries the scenario tag.
-  const scenario = picks > 0 && kind !== 'bubble';
+  // The bubble race and luck use official results only, so they never carry the scenario tag.
+  const scenario = picks > 0 && kind !== 'bubble' && kind !== 'luck';
   const modeLabel = mode === 'exact' ? 'Exact outcome share' : 'Simulation';
   const scenarioNote = 'Your picks · not actual results';
   const note = scenario ? scenarioNote : `${modeLabel} · ${inputs}`;
@@ -2548,6 +2648,39 @@ function drawGraphic(canvas, kind, snapshot, styleKey = cardStyle) {
     if (settled) say('label', settled, L, CARD_BOTTOM - 4, {tone:'muted', max:R - L});
     const more = lines.length - max;
     foot((scenario ? scenarioNote : 'By record · one set of results that settles it') + (more > 0 ? ` · ${more} more` : ''), source, delayed);
+    return;
+  }
+
+  if (kind === 'luck') {
+    frame(T[m].c);
+    const data = snapshot.luck;
+    if (!data?.teams[m].games.length) {
+      empty('Luck needs ESPN’s weekly scores.', st.head(c, say, teamName(m), 'Luck check'));
+      foot('Waiting for ESPN', source, delayed);
+      return;
+    }
+    const team = data.teams[m], top = st.head(c, say, `${teamName(m)} · through Week ${data.last}`, 'Luck check');
+    say('num', `${signed(team.luck)} wins`, L - 4, top + 110, {size:104, tone:team.luck <= -.5 ? 'bad' : team.luck >= .5 ? 'good' : 'hero', max:560});
+    say('label', 'vs. all-play expectation', L, top + 160, {tone:'muted', max:560});
+    [`Record ${winLoss(team)} · all-play ${winLoss({w:team.aw,l:team.al,t:team.at})}`,
+     `Points against ${team.pa.toFixed(1)}/wk · ${ordinal(team.paRank)} most`,
+     team.vsProj == null ? 'No ESPN projections yet' : `${signed(team.vsProj)} pts/wk vs ESPN projection`]
+      .forEach((line,k) => say('body', line, L, top + 228 + 54 * k, {max:560}));
+    // Weekly bars: score (green above projection, red below) with a projection tick.
+    const px = 650, py = top + 4, pw = R - px, ph = CARD_BOTTOM - py - 6;
+    st.panel(c, px, py, pw, ph);
+    say('label', 'Score vs ESPN projection', px + 22, py + 50, {tone:'muted', max:pw - 44});
+    const games = team.games, hi = Math.max(180, ...games.flatMap(g => [g.score, g.proj ?? 0])), lo = 60;
+    const bx = px + 26, bw = pw - 52, base = py + ph - 62, span = base - (py + 76), slot = bw / games.length;
+    const yOf = v => base - (Math.max(v, lo) - lo) / (hi - lo) * span;
+    games.forEach((g,k) => {
+      const x = bx + k * slot + slot * .16, w = slot * .68, good = g.proj == null || g.score >= g.proj;
+      c.fillStyle = say.color(good ? 'good' : 'bad'); c.fillRect(x, yOf(g.score), w, base - yOf(g.score));
+      if (g.proj != null) { c.fillStyle = say.color('ink'); c.fillRect(x - 3, yOf(g.proj) - 2.5, w + 6, 5); }
+    });
+    say('label', 'W' + games[0].week, bx, base + 46, {tone:'muted'});
+    say('label', 'W' + games.at(-1).week, bx + bw, base + 46, {tone:'muted', align:'right'});
+    foot('Luck = wins − all-play expected wins · official scores', source, delayed);
     return;
   }
 
@@ -2750,7 +2883,7 @@ function openGraphic(kind) {
   graphicSnapshot = {r:result, team:S.team, mode:S.mode, cut:cutView(), source, selected, inputs:scoreInputLabel(),
     picks:scenarioCount(),
     bracket:result ? projectedStandings() : null, rooting:result ? watchGames().slice(0,3) : [],
-    path:result ? pathData() : null,
+    path:result ? pathData() : null, luck:luckData(),
     stakes:result ? stakes() : [], stakesWeek:result ? weekToWatch() : feed?.currentWeek,
     standing:rankTable(T,G,G.map((_,i) => { const {score,pick} = effectiveGame(i); return {score:score?.map(cents), pick}; })),
     matchup:result ? matchupData() : null};

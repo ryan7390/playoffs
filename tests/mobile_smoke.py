@@ -244,7 +244,7 @@ def smoke(browser, site, artifacts=None):
         for kind, name in [
             ("outlook", "playoff-outlook"), ("matchup", "matchup"), ("board", "league-odds"),
             ("clinch", "clinch-watch"), ("bubble", "bubble-race"), ("path", "path-to-playoffs"),
-            ("stakes", "stakes-this-week"), ("bracket", "projected-bracket"),
+            ("stakes", "stakes-this-week"), ("bracket", "projected-bracket"), ("luck", "luck-check"),
         ]:
             selector = page.locator(f'[data-format="{kind}"]')
             page.evaluate("window.canvasText = []; window.canvasSizes = []")
@@ -261,7 +261,7 @@ def smoke(browser, site, artifacts=None):
             assert width == 1200 and (675 <= height <= 1400 if kind == "path" else height == 675), (style, kind, height)
             assert graphic not in seen, (style, kind)
             seen.add(graphic)
-            assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')") == (kind != "bubble"), (style, kind)
+            assert page.evaluate("window.canvasText.includes('SCENARIO · 1 PICK')") == (kind not in ("bubble", "luck")), (style, kind)
             # Every card text stays legible at Discord's preview size.
             assert page.evaluate("Math.min(...window.canvasSizes)") >= 38, (style, kind)
             if artifacts:
@@ -304,6 +304,14 @@ def smoke(browser, site, artifacts=None):
     page.evaluate("syncFeed()")
     expect(page.locator("#info0")).to_contain_text("ESPN final")
     assert page.evaluate("feed.history") == [{"week": 1, "homeId": 5, "awayId": 1, "scores": [120.5, 99.1], "projected": [118.2, None]}]
+    # Luck uses only completed weeks; Team I has none in this fixture, so its section stays hidden.
+    expect(page.locator("#luck")).to_be_hidden()
+    luck = page.evaluate("(({teams}) => [teams[0], teams[9]].map(t => [t.w, t.l, t.aw, t.al, +t.luck.toFixed(2), t.vsProj == null ? null : +t.vsProj.toFixed(2)]))(luckData())")
+    assert luck == [[1, 0, 1, 0, 0, 2.3], [0, 1, 0, 1, 0, None]], luck
+    page.locator("#team").select_option("0")
+    expect(page.locator("#luck")).to_be_visible()
+    expect(page.locator("#luck-body")).to_contain_text("+2.3/wk")
+    page.locator("#team").select_option("7")
     expect(page.locator("#syncstamp")).to_have_attribute("data-state", "live")
     expect(page.locator("#syncstamp")).to_contain_text("Live · ")
     expect(page.locator("#score-live")).to_be_visible()
