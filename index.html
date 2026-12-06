@@ -723,6 +723,20 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .graphic-formats {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .graphic-styles {padding-bottom:8px;border-bottom:1px solid var(--edge)}
 .luck-panel {border-top:3px solid #b38aff}
+.galaxy-panel {border-top:3px solid #7aa2ff;background:linear-gradient(180deg,#0b1222 0%,var(--panel) 70%)}
+.galaxy-lede {margin:2px 0 8px;font-size:15px}
+.galaxy-lede b.big {font:900 28px/1 var(--number);letter-spacing:-.02em}
+.galaxy-stage {position:relative;height:clamp(300px,82vw,440px);margin:0 -14px;overflow:hidden;touch-action:pan-y}
+.galaxy-stage canvas {display:block;width:100%;height:100%}
+#galaxy-labels .glabel {position:absolute;left:0;top:0;transform:translate(-50%,-50%);pointer-events:none;font:800 11px/1.2 var(--number);
+  text-align:center;white-space:nowrap;padding:3px 6px;border-radius:7px;background:#0b1224d9;border:1px solid #ffffff22;color:#dbe6ff}
+#galaxy-labels .glabel b {display:block;font:900 16px/1.1 var(--number)}
+.galaxy-chips {display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.galaxy-chips button {min-height:44px;font-size:13px;padding:6px 10px}
+.galaxy-facts {list-style:none;padding:0;margin:6px 0;display:grid;gap:3px;font-size:14px}
+.galaxy-facts li {display:flex;justify-content:space-between;gap:8px;padding:4px 8px;border-radius:6px;background:#111c2780}
+.galaxy-facts li b {font-family:var(--number)}
+@media print {.galaxy-stage,.galaxy-chips {display:none}}
 .luck-hero {display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:4px 0 2px}
 .luck-hero b {font:900 clamp(34px,9vw,48px)/1 var(--number);letter-spacing:-.02em}
 .luck-hero b.is-bad {color:#ff8f8f} .luck-hero b.is-good {color:var(--score)}
@@ -824,6 +838,15 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
           <span id="path-message" role="status"></span><button id="undo-path" class="small" type="button" hidden>Undo</button>
         </div>
         <div id="qualification-body" aria-live="polite"></div>
+      </section>
+      <section id="galaxy" class="panel galaxy-panel" data-section aria-labelledby="galaxy-heading">
+        <div class="panel-heading"><h2 id="galaxy-heading" tabindex="-1">Outcome galaxy</h2><small class="muted">Exact outcomes</small></div>
+        <p id="galaxy-lede" class="galaxy-lede"></p>
+        <div id="galaxy-stage" class="galaxy-stage" hidden><canvas id="galaxy-canvas" aria-hidden="true"></canvas><div id="galaxy-labels" aria-hidden="true"></div></div>
+        <div id="galaxy-games" class="galaxy-chips" role="group" aria-label="Split the galaxy by a game"></div>
+        <div id="galaxy-teams" class="galaxy-chips" role="group" aria-label="Show another team" hidden></div>
+        <ul id="galaxy-facts" class="galaxy-facts"></ul>
+        <small id="galaxy-note" class="muted"></small>
       </section>
     </div>
     <div class="dashboard-stack">
@@ -2037,6 +2060,7 @@ function drawUI(change) {
   renderQualification();
   renderGameOdds();
   renderLuck();
+  renderGalaxy();
 
   $('teamtitle').textContent = teamName(m)+' · scenario details';
   const winRows = R.by.map(([total,lo,hi],j) => ({total,lo,hi,w:j/2})).filter(row => row.total);
@@ -3253,6 +3277,269 @@ window.addEventListener('hashchange', () => {
   try { decode(location.hash.slice(3)); scenarioOrigin = 'shared'; resortGames = true; renderData(); refresh(); }
   catch { update('Invalid shared scenario.'); }
 });
+/* Outcome galaxy: one star per exact remaining outcome. Every open game has two equally weighted
+   winners (as in Exact outcomes); a star glows when the team finishes in the top six on record,
+   then points-for. The plain numbers under it are the same counts, so the 3D view is optional. */
+const galaxy = {seen:false, key:null, data:null, team:null, followed:null, split:null, scene:null, loading:null};
+const galaxyShort = i => teamName(i).length > 11 ? teamName(i).split(' ')[0] : teamName(i);
+
+function galaxyCompute() {
+  const {picks, scores} = inputForModel();
+  const free = G.map((_,i) => i).filter(i => picks[i] < 0);
+  if (free.length > 15) return null;
+  const n = 2 ** free.length, nt = T.length;
+  const baseWins = T.map(t => t.w * 2), pf = T.map(t => cents(t.pf));
+  G.forEach((g,i) => {
+    const score = scores[i]?.map(cents);
+    if (score) { pf[g.a] += score[0]; pf[g.b] += score[1]; }
+    if (picks[i] >= 0) addOutcome(baseWins, g, picks[i]);
+  });
+  // 2 = in on record and points-for, 1 = in only through an unresolved points-for tie, 0 = out.
+  const states = new Uint8Array(n * nt);
+  for (let k = 0; k < n; k++) {
+    const wins = baseWins.slice();
+    free.forEach((i,j) => addOutcome(wins, G[i], (k >> j) & 1));
+    const order = T.map((_,i) => i).sort((a,b) => wins[b] - wins[a] || pf[b] - pf[a]);
+    const {first,last} = probabilityBounds(order, wins, pf);
+    for (let t = 0; t < nt; t++) states[k * nt + t] = last[t] < PLAYOFFS ? 2 : first[t] < PLAYOFFS ? 1 : 0;
+  }
+  return {free, n, states};
+}
+
+// Tallies [surely in, in on a tie, total] for one team over the outcomes that pass a filter.
+function galaxyTally(team, keep = () => true) {
+  const {n, states} = galaxy.data, nt = T.length, out = [0, 0, 0];
+  for (let k = 0; k < n; k++) {
+    if (!keep(k)) continue;
+    const s = states[k * nt + team];
+    out[0] += s === 2; out[1] += s >= 1; out[2]++;
+  }
+  return out;
+}
+
+// Groups of stars: the team's own open games (one arm per win/loss pattern), or one chosen game.
+function galaxyGroups(team) {
+  const {free} = galaxy.data;
+  if (galaxy.split != null) {
+    const j = galaxy.split, {a,b} = G[free[j]];
+    return {kind:'split', of:k => (k >> j) & 1, list:[a,b].map((t,side) => ({label:`${galaxyShort(t)} wins`, side}))};
+  }
+  const own = free.map((i,j) => [i,j]).filter(([i]) => G[i].a === team || G[i].b === team);
+  if (!own.length) return {kind:'disc', of:() => 0, list:[{label:'Your games are set'}]};
+  const won = (k, [i,j]) => Number(((k >> j) & 1) === (G[i].a === team ? 0 : 1));
+  const list = Array.from({length:2 ** own.length}, (_,arm) => {
+    const weeks = own.filter((_,o) => (arm >> o) & 1).map(([i]) => 'W' + G[i].w);
+    return {label:weeks.length === own.length ? (own.length === 1 ? 'Wins' : 'Wins out')
+      : !weeks.length ? (own.length === 1 ? 'Loses' : 'Loses out') : 'Wins ' + weeks.join(', ')};
+  });
+  return {kind:'arms', of:k => own.reduce((arm,game,o) => arm | won(k,game) << o, 0), list};
+}
+
+function renderGalaxy() {
+  if (result) watchGalaxy();
+  if (!galaxy.seen || !result) return;
+  const key = JSON.stringify(inputForModel().picks) + JSON.stringify(inputForModel().scores);
+  if (key !== galaxy.key) { galaxy.key = key; galaxy.data = galaxyCompute(); galaxy.split = null; }
+  if (galaxy.followed !== S.team) { galaxy.followed = S.team; galaxy.team = S.team; galaxy.split = null; }
+  const data = galaxy.data, team = galaxy.team;
+  if (!data) { $('galaxy-lede').textContent = 'Too many open games to draw every outcome.'; return; }
+  const [lo, hi, n] = galaxyTally(team), name = text(team);
+  const settled = hi === 0 ? 'out' : lo === n ? 'in' : null;
+  $('galaxy-lede').innerHTML = `<b class="big">${esc(percent(lo,hi,n,1))}</b> of ${n.toLocaleString()} outcomes put ${name} in.` +
+    (settled ? ` ${name} is ${settled} in every remaining outcome.` : '');
+  // Bubble teams to jump to when this team is already settled, plus a way back.
+  const bubble = T.map((_,t) => t).filter(t => { const [a,b] = galaxyTally(t); return b > 0 && a < n; })
+    .map(t => [t, galaxyTally(t)]).sort((x,y) => Math.abs(x[1][1] / n - .5) - Math.abs(y[1][1] / n - .5)).slice(0, 4);
+  const teams = $('galaxy-teams');
+  teams.hidden = !settled && team === S.team;
+  teams.innerHTML = (team !== S.team ? `<button type="button" data-galaxy-team="${S.team}">Back to ${text(S.team)}</button>` : '') +
+    (settled || team !== S.team ? bubble.filter(([t]) => t !== team).map(([t,[a,b]]) =>
+      `<button type="button" data-galaxy-team="${t}">${esc(galaxyShort(t))} · ${esc(percent(a,b,n,1))}</button>`).join('') : '');
+  // Games that move this team's share most, its own games first.
+  const swing = data.free.map((i,j) => {
+    const [aIn,,aN] = galaxyTally(team, k => !((k >> j) & 1)), [bIn,,bN] = galaxyTally(team, k => (k >> j) & 1);
+    return {i, j, own:G[i].a === team || G[i].b === team, move:Math.abs(aIn / aN - bIn / bN)};
+  }).filter(g => g.own || g.move > 0).sort((x,y) => y.own - x.own || y.move - x.move).slice(0, 4);
+  $('galaxy-games').innerHTML = settled ? '' : swing.map(({i,j}) =>
+    `<button type="button" data-galaxy-split="${j}" aria-pressed="${galaxy.split === j}">W${G[i].w} ${esc(galaxyShort(G[i].a))}–${esc(galaxyShort(G[i].b))}</button>`).join('');
+  const groups = galaxyGroups(team);
+  groups.list.forEach((group,g) => { group.tally = galaxyTally(team, k => groups.of(k) === g); });
+  $('galaxy-facts').innerHTML = groups.kind === 'disc' ? '' : groups.list.map(({label,tally:[a,b,m]}) =>
+    `<li><span>${esc(label)} <small class="muted">· ${m.toLocaleString()} outcomes</small></span><b>${esc(percent(a,b,m,1))}</b></li>`).join('');
+  $('galaxy-note').textContent = `Each star is one way the ${data.free.length} open ${data.free.length === 1 ? 'game' : 'games'} can go, every winner equally likely. ` +
+    `Glowing: in the top six on record, then points-for${hi > lo ? '; amber: in only on an unresolved points-for tie' : ''}.` +
+    (hasScenarioPicks() ? ' Includes your picks.' : '') + (S.mode === 'sim' ? ' Always exact outcomes, even in Simulation mode.' : '') +
+    (settled ? '' : groups.kind === 'split' ? ' Tap the game again to go back.' : groups.kind === 'arms' ? ' Arms: the team’s own results. Tap a game to split.' : '');
+  galaxy.groups = groups;
+  galaxyDraw();
+}
+
+$('galaxy').addEventListener('click', event => {
+  const split = event.target.closest('[data-galaxy-split]'), pick = event.target.closest('[data-galaxy-team]');
+  if (split) { const j = +split.dataset.galaxySplit; galaxy.split = galaxy.split === j ? null : j; renderGalaxy(); }
+  if (pick) { galaxy.team = +pick.dataset.galaxyTeam; galaxy.split = null; renderGalaxy(); }
+});
+
+// Positions: a spiral arm per group, or two discs for a split, with stable per-star jitter.
+function galaxyLayout(groups, count) {
+  const out = new Float32Array(count * 3), tips = [], buckets = groups.list.map(() => []);
+  const {n, states} = galaxy.data, nt = T.length, team = galaxy.team;
+  for (let k = 0; k < n; k++) buckets[groups.of(k)].push(k);
+  const jitter = (k, salt) => { const x = Math.sin(k * 12.9898 + salt * 78.233) * 43758.5453; return x - Math.floor(x) - .5; };
+  const biggest = Math.max(1, ...buckets.map(b => b.length));
+  buckets.forEach((ks, g) => {
+    // Glowing stars sit toward each group's centre so the lit share reads at a glance.
+    ks.sort((x,y) => states[y * nt + team] - states[x * nt + team]);
+    if (groups.kind === 'arms') {
+      const scale = 10.5 / Math.sqrt(biggest), base = g / groups.list.length * Math.PI * 2 + .4;
+      ks.forEach((k, idx) => {
+        const r = 2 + Math.sqrt(idx) * scale + jitter(k, 1) * 1.1, ang = base + r * .13 + jitter(k, 2) * .55;
+        out.set([Math.cos(ang) * r, jitter(k, 3) * 1.4, Math.sin(ang) * r], k * 3);
+      });
+      const r = 2 + Math.sqrt(ks.length) * scale + 1.8, ang = base + r * .13;
+      tips.push([Math.cos(ang) * r, 0, Math.sin(ang) * r]);
+    } else {
+      const cx = groups.kind === 'split' ? (g ? 7.5 : -7.5) : 0, scale = (groups.kind === 'split' ? 6 : 9) / Math.sqrt(biggest);
+      ks.forEach((k, idx) => {
+        const r = Math.sqrt(idx) * scale, ang = idx * 2.39996;
+        out.set([cx + Math.cos(ang) * r + jitter(k, 1) * .5, jitter(k, 3) * 1.2, Math.sin(ang) * r + jitter(k, 2) * .5], k * 3);
+      });
+      tips.push([cx, 0, -(Math.sqrt(ks.length) * scale) - 2]);
+    }
+  });
+  return {out, tips};
+}
+
+const galaxyMotion = matchMedia('(prefers-reduced-motion: reduce)');
+async function galaxyDraw() {
+  if (!galaxy.scene && !galaxy.loading) galaxy.loading = galaxyStart();
+  await galaxy.loading;
+  const sc = galaxy.scene;
+  if (!sc || !galaxy.data) return;
+  const {THREE} = sc, {n, states} = galaxy.data, nt = T.length, team = galaxy.team;
+  const {out:target, tips} = galaxyLayout(galaxy.groups, n);
+  const lit = new THREE.Color(T[team].c), tie = new THREE.Color('#ffd080'), dim = new THREE.Color('#4a64a8');
+  const color = new Float32Array(n * 3), size = new Float32Array(n), scale = Math.min(1.6, Math.max(.45, Math.sqrt(1024 / n)));
+  for (let k = 0; k < n; k++) {
+    const s = states[k * nt + team], c = s === 2 ? lit : s === 1 ? tie : dim;
+    color.set([c.r, c.g, c.b], k * 3);
+    size[k] = (s === 2 ? 1.8 : s === 1 ? 1.4 : 1) * scale;
+  }
+  if (!sc.points || sc.count !== n) {
+    sc.points?.geometry.dispose();
+    if (sc.points) sc.group.remove(sc.points);
+    const geometry = new THREE.BufferGeometry();
+    const start = galaxyMotion.matches ? target.slice() : target.map(v => v * .15);
+    geometry.setAttribute('position', new THREE.BufferAttribute(start, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    geometry.setAttribute('size', new THREE.BufferAttribute(size, 1));
+    sc.points = new THREE.Points(geometry, sc.material);
+    sc.group.add(sc.points);
+    sc.count = n;
+  } else {
+    sc.points.geometry.attributes.color.array.set(color);
+    sc.points.geometry.attributes.size.array.set(size);
+    sc.points.geometry.attributes.color.needsUpdate = sc.points.geometry.attributes.size.needsUpdate = true;
+  }
+  sc.core.material.color = lit;
+  sc.from = sc.points.geometry.attributes.position.array.slice();
+  sc.to = target;
+  sc.started = performance.now();
+  sc.tips = tips;
+  $('galaxy-labels').innerHTML = galaxy.groups.kind === 'disc' ? '' : galaxy.groups.list.map(({label,tally:[a,b,m]}) =>
+    `<div class="glabel">${esc(label)}<b style="color:${a ? T[team].c : '#8fa3c7'}">${esc(percent(a,b,m,1))}</b></div>`).join('');
+  galaxyKick();
+}
+
+async function galaxyStart() {
+  let THREE;
+  try { THREE = await import('./vendor/three-0.160.0.module.min.js'); }
+  catch { $('galaxy-note').textContent += ' The 3D view could not load; the numbers above are the same.'; return; }
+  const stage = $('galaxy-stage'), canvas = $('galaxy-canvas');
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true, powerPreference:'low-power'}); }
+  catch { return; }
+  stage.hidden = false;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(46, 1, .1, 400);
+  camera.position.set(0, 33, 25); camera.lookAt(0, 0, 1.5);
+  const glow = (() => {
+    const k = document.createElement('canvas'); k.width = k.height = 64;
+    const c = k.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, '#fff'); g.addColorStop(.25, '#ffffffaa'); g.addColorStop(1, '#ffffff00');
+    c.fillStyle = g; c.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(k);
+  })();
+  const material = new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, vertexColors:true,
+    uniforms:{map:{value:glow}, scale:{value:400}},
+    vertexShader:'attribute float size; varying vec3 vColor; uniform float scale; void main(){ vColor = color; vec4 mv = modelViewMatrix * vec4(position, 1.); gl_PointSize = size * scale / -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader:'uniform sampler2D map; varying vec3 vColor; void main(){ gl_FragColor = vec4(vColor, 1.) * texture2D(map, gl_PointCoord); }'});
+  const group = new THREE.Group(); scene.add(group);
+  const core = new THREE.Sprite(new THREE.SpriteMaterial({map:glow, transparent:true, opacity:.3, blending:THREE.AdditiveBlending}));
+  core.scale.set(6, 6, 1); group.add(core);
+  const far = new Float32Array(1500);
+  for (let i = 0; i < far.length; i++) far[i] = (Math.sin(i * 91.7) * 43758.5453 % 1) * (i % 3 === 2 ? 60 : 160) - (i % 3 === 2 ? 70 : 0);
+  const sky = new THREE.BufferGeometry(); sky.setAttribute('position', new THREE.BufferAttribute(far, 3));
+  scene.add(new THREE.Points(sky, new THREE.PointsMaterial({color:0x5a6b90, size:.5})));
+  const sc = galaxy.scene = {THREE, renderer, scene, camera, group, core, material, visible:true, spin:0, frame:0};
+  const resize = () => {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    material.uniforms.scale.value = h * 1.05 * Math.min(devicePixelRatio, 2);
+    galaxyKick();
+  };
+  new ResizeObserver(resize).observe(stage); resize();
+  new IntersectionObserver(([entry]) => { sc.visible = entry.isIntersecting; galaxyKick(); }).observe(stage);
+  document.addEventListener('visibilitychange', galaxyKick);
+  // Horizontal drags turn the galaxy; vertical swipes still scroll the page.
+  let drag = null;
+  stage.addEventListener('pointerdown', e => { drag = e.clientX; });
+  addEventListener('pointerup', () => { drag = null; });
+  stage.addEventListener('pointermove', e => { if (drag != null) { sc.spin += (e.clientX - drag) * .008; drag = e.clientX; galaxyKick(); } });
+}
+
+function galaxyKick() {
+  const sc = galaxy.scene;
+  if (sc && !sc.frame) sc.frame = requestAnimationFrame(galaxyFrame);
+}
+function galaxyFrame(now) {
+  const sc = galaxy.scene;
+  sc.frame = 0;
+  if (!sc.points || document.hidden || !sc.visible) return;
+  const still = galaxyMotion.matches, t = still ? 1 : Math.min(1, (now - sc.started) / 900), ease = 1 - (1 - t) ** 3;
+  const position = sc.points.geometry.attributes.position;
+  if (sc.from) {
+    for (let i = 0; i < position.array.length; i++) position.array[i] = sc.from[i] + (sc.to[i] - sc.from[i]) * ease;
+    position.needsUpdate = true;
+    if (t >= 1) sc.from = null;
+  }
+  if (!still) sc.spin += .0015;
+  sc.group.rotation.y = sc.spin;
+  sc.renderer.render(sc.scene, sc.camera);
+  // Keep each group's label beside its arm or disc.
+  const stage = $('galaxy-stage'), w = stage.clientWidth, h = stage.clientHeight, v = new sc.THREE.Vector3();
+  [...$('galaxy-labels').children].forEach((label, g) => {
+    const tip = sc.tips[g];
+    if (!tip) return;
+    v.set(...tip).applyMatrix4(sc.group.matrixWorld).project(sc.camera);
+    const x = Math.min(w - 50, Math.max(50, (v.x + 1) / 2 * w)), y = Math.min(h - 22, Math.max(22, (1 - v.y) / 2 * h));
+    label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+  });
+  if (!still || sc.from) galaxyKick();
+}
+
+// Nothing is computed or downloaded until the galaxy is close to the screen. Watching starts after
+// the first full render, because the panels above it are briefly empty while the page loads.
+function watchGalaxy() {
+  if (galaxy.watching) return;
+  galaxy.watching = true;
+  requestAnimationFrame(() => new IntersectionObserver((entries, observer) => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    galaxy.seen = true;
+    renderGalaxy();
+  }, {rootMargin:'0px 0px 80px 0px'}).observe($('galaxy')));
+}
+
 buildGames();
 renderData();
 refresh();

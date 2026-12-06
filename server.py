@@ -1,4 +1,5 @@
 """Cloud Run entry point. Credentials are injected at runtime by Secret Manager."""
+import gzip
 import json
 import os
 import threading
@@ -12,6 +13,10 @@ ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
 # Share-card fonts, loaded only when the Share dialog opens. Only these exact files are served.
 FONTS = {f"/fonts/{path.name}": path.read_bytes() for path in (ROOT / "fonts").glob("*.woff2")}
+# Versioned third-party scripts (three.js for the outcome galaxy), loaded only when needed.
+# File names carry the version, so they can be cached for a long time; gzip is prepared once.
+VENDOR = {f"/vendor/{path.name}": (path.read_bytes(), gzip.compress(path.read_bytes(), 9, mtime=0))
+          for path in (ROOT / "vendor").glob("*.js")}
 TTL = 300
 RETRY = 60
 lock = threading.Lock()
@@ -115,9 +120,12 @@ class Handler(BaseHTTPRequestHandler):
         # Avoid recording arbitrary query strings.
         pass
 
-    def reply(self, status, body, kind, cache="no-store", head=False):
+    def reply(self, status, body, kind, cache="no-store", head=False, encoding=None):
         self.send_response(status)
         self.send_header("Content-Type", kind)
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -130,6 +138,11 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path in ("/", "/index.html"):
             self.reply(200, INDEX, "text/html; charset=utf-8", head=head)
+        elif path in VENDOR:
+            raw, packed = VENDOR[path]
+            accepts = "gzip" in self.headers.get("Accept-Encoding", "")
+            self.reply(200, packed if accepts else raw, "text/javascript; charset=utf-8",
+                       cache="public, max-age=2592000, immutable", head=head, encoding="gzip" if accepts else None)
         elif path in FONTS:
             self.reply(200, FONTS[path], "font/woff2", cache="public, max-age=604800", head=head)
         elif path == "/healthz":

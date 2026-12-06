@@ -39,6 +39,8 @@ def smoke(browser, site, artifacts=None):
         feed_requests.append(route.request.url)
         route.fulfill(status=503 if feed is None else 200, json=feed or {})
     context.route("**/league.json", serve_feed)
+    vendor_requests = []
+    page.on("request", lambda request: vendor_requests.append(request.url) if "/vendor/" in request.url else None)
     page.goto(site)
     expect(page.locator(".display-number")).to_have_text("23.2%")
     expect(page.locator("#live")).to_contain_text("feed unavailable")
@@ -80,6 +82,25 @@ def smoke(browser, site, artifacts=None):
     expect(page.locator('[data-cut="live"]')).to_be_disabled()
     if artifacts:
         page.screenshot(path=artifacts / "playoffs-mobile.png")
+
+    # Outcome galaxy: nothing computed or downloaded until it nears the screen, then its star
+    # counts match the exact model and a game chip splits the stars into its two winners.
+    assert page.evaluate("galaxy.seen") is False
+    assert not any("vendor/three" in url for url in vendor_requests)
+    page.locator("#galaxy").scroll_into_view_if_needed()
+    expect(page.locator("#galaxy-lede")).to_contain_text("23.2% of 32,768 outcomes put Team I in")
+    assert page.evaluate("JSON.stringify(galaxyTally(7)) === JSON.stringify([result.play[7], result.playMax[7], result.count])")
+    expect(page.locator("#galaxy-facts li")).to_have_count(8)
+    page.locator("[data-galaxy-split]").first.tap()
+    expect(page.locator("[data-galaxy-split]").first).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#galaxy-facts li")).to_have_count(2)
+    expect(page.locator("#galaxy-facts")).to_contain_text("41.9%")
+    page.locator("[data-galaxy-split]").first.tap()
+    expect(page.locator("#galaxy-facts li")).to_have_count(8)
+    page.wait_for_function("galaxy.loading")
+    page.evaluate("galaxy.loading")
+    assert any("vendor/three-0.160.0" in url for url in vendor_requests)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 360
 
     cut_nav = nav.get_by_role("button", name="Cut line")
     cut_nav.tap()
