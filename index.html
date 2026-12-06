@@ -2802,7 +2802,15 @@ function normalizeFeed(data) {
         game.final && (!scoreOK(game.scores) || game.week >= data.currentWeek)) throw Error('Invalid matchup in feed');
     return game;
   });
-  return {currentWeek:data.currentWeek, updatedAt:data.updatedAt, games};
+  // Optional season history (final scores and, when ESPN supplies them, projections per week).
+  // Rows that fail validation are dropped; they never invalidate the feed.
+  const known = new Set(T.map(t => t.id)), points = v => v === null || typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 500;
+  const history = (Array.isArray(data.history) ? data.history : []).filter(row =>
+    Number.isInteger(row?.week) && row.week >= 1 && row.week < data.currentWeek &&
+    known.has(row.homeId) && known.has(row.awayId) && row.homeId !== row.awayId &&
+    scoreOK(row.scores) && (row.projected === undefined || Array.isArray(row.projected) && row.projected.length === 2 && row.projected.every(points)))
+    .map(({week,homeId,awayId,scores,projected}) => ({week, homeId, awayId, scores, projected:projected ?? [null,null]}));
+  return {currentWeek:data.currentWeek, updatedAt:data.updatedAt, games, history};
 }
 
 // One answer to "how fresh is ESPN data?" for the header pill, cut line, scoreboard and share cards.

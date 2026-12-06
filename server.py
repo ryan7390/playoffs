@@ -6,7 +6,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from scripts.sync_espn import fetch, sanitize
+from scripts.sync_espn import fetch, fetch_week, sanitize, week_projections
 
 ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
@@ -18,9 +18,53 @@ lock = threading.Lock()
 cached = None
 checked = float("-inf")
 attempted = float("-inf")
+# Past weeks' ESPN projections never change, so each is fetched once per instance, in the
+# background, and folded into the published history. A failure only leaves them empty.
+latest = None
+projections = {}
+projection_tries = {}
+projection_lock = threading.Lock()
+projection_worker = None
+PROJECTION_RETRY = 1800
+
+def publish():
+    """Serialize the latest feed with whatever past-week projections are known."""
+    global cached
+    data = dict(latest)
+    data["history"] = [dict(row, projected=[projections.get(row["week"], {}).get(row[key]) for key in ("homeId","awayId")])
+                       for row in latest.get("history", [])]
+    cached = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
+
+def fill_projections():
+    global projection_worker
+    try:
+        weeks = sorted({row["week"] for row in latest.get("history", [])} - set(projections))
+        for week in weeks:
+            now = time.monotonic()
+            if now - projection_tries.get(week, float("-inf")) < PROJECTION_RETRY:
+                continue
+            projection_tries[week] = now
+            try:
+                found = week_projections(fetch_week(week), week)
+            except Exception:
+                print(f"ESPN projections for week {week} unavailable; will retry later", flush=True)
+                continue
+            if found:
+                with projection_lock:
+                    projections[week] = found
+                    publish()
+        print(f"ESPN projections cached for {len(projections)} past weeks", flush=True)
+    finally:
+        projection_worker = None
+
+def start_projection_worker():
+    global projection_worker
+    if projection_worker is None and latest is not None:
+        projection_worker = threading.Thread(target=fill_projections, daemon=True)
+        projection_worker.start()
 
 def league():
-    global cached, checked, attempted
+    global cached, checked, attempted, latest
     if not lock.acquire(blocking=False):
         previous = cached
         if previous is not None:
@@ -34,9 +78,12 @@ def league():
             attempted = now
             try:
                 result = sanitize(fetch())
-                cached = json.dumps(result, separators=(",", ":"), allow_nan=False).encode()
+                with projection_lock:
+                    latest = result
+                    publish()
                 checked = time.monotonic()
                 print("ESPN synchronization succeeded", flush=True)
+                start_projection_worker()
             except Exception as exc:
                 # Only log known, developer-defined error messages, never raw payloads or credentials.
                 known = {

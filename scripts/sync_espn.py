@@ -35,13 +35,20 @@ def live_value(side, live_key, fallback_key, projection=False):
     return None
 
 def fetch():
+    return request([("view","mMatchupScore"),("view","mMatchup"),("view","mStatus"),("view","mSettings")])
+
+def fetch_week(week):
+    """One completed week's box scores, which carry each starter's ESPN projection."""
+    return request([("view","mMatchupScore"),("view","mBoxscore"),("scoringPeriodId",week)])
+
+def request(params):
     s2 = os.environ.get("ESPN_S2","").strip()
     swid = os.environ.get("SWID","").strip()
     if not s2 or not swid:
         raise RuntimeError("Missing ESPN_S2 or SWID repository secret.")
     if any(c in s2+swid for c in "\r\n;"):
         raise RuntimeError("Cookie format invalid. Enter values only.")
-    query = urlencode([("view","mMatchupScore"),("view","mMatchup"),("view","mStatus"),("view","mSettings")])
+    query = urlencode(params)
     req = Request(URL+"?"+query, headers={
         "Accept":"application/json", "User-Agent":"Mozilla/5.0",
         "X-Fantasy-Platform":"espn-fantasy-web", "X-Fantasy-Source":"kona",
@@ -54,6 +61,53 @@ def fetch():
         raise RuntimeError(f"ESPN returned HTTP {exc.code}; check secrets and league access.") from None
     except (URLError, TimeoutError, ValueError):
         raise RuntimeError("ESPN request failed or returned invalid JSON.") from None
+
+BENCH_SLOTS = {20, 21}  # bench, injured reserve
+
+def history(data):
+    """Final scores for every completed week. Optional data: bad rows are skipped, never fatal."""
+    current = data.get("status",{}).get("currentMatchupPeriod")
+    rows = []
+    for game in data.get("schedule",[]) if isinstance(current,int) else []:
+        week = game.get("matchupPeriodId")
+        home, away = game.get("home") or {}, game.get("away") or {}
+        if not isinstance(week,int) or not 1 <= week < current or game.get("winner") not in ("HOME","AWAY","TIE"):
+            continue
+        ids = [home.get("teamId"), away.get("teamId")]
+        scores = [number(home.get("totalPoints")), number(away.get("totalPoints"))]
+        if not all(isinstance(i,int) for i in ids) or any(v is None or not 0 <= v <= 500 for v in scores):
+            continue
+        rows.append({"week":week,"homeId":ids[0],"awayId":ids[1],"scores":scores})
+    return sorted(rows, key=lambda row: (row["week"], row["homeId"]))
+
+def week_projections(data, week):
+    """ESPN's projected total per team for one week: its stated total, else the starters' projections."""
+    out = {}
+    for game in data.get("schedule",[]) if isinstance(data,dict) else []:
+        if game.get("matchupPeriodId") != week:
+            continue
+        for key in ("home","away"):
+            side = game.get(key) or {}
+            team = side.get("teamId")
+            if not isinstance(team,int):
+                continue
+            stated = number(side.get("totalProjectedPoints"))
+            if stated is not None and 0 < stated <= 500:
+                out[team] = stated
+                continue
+            roster = side.get("rosterForMatchupPeriod") or side.get("rosterForCurrentScoringPeriod") or {}
+            total, found = 0.0, False
+            for entry in roster.get("entries",[]) or []:
+                if entry.get("lineupSlotId") in BENCH_SLOTS:
+                    continue
+                for stat in (((entry.get("playerPoolEntry") or {}).get("player") or {}).get("stats") or []):
+                    value = number(stat.get("appliedTotal"))
+                    if stat.get("statSourceId") == 1 and stat.get("scoringPeriodId") == week and value is not None:
+                        total += value
+                        found = True
+            if found and 0 < total <= 500:
+                out[team] = round(total, 2)
+    return out
 
 def sanitize(data):
     if not isinstance(data,dict) or data.get("id")!=LEAGUE_ID or data.get("seasonId")!=SEASON:
@@ -100,7 +154,8 @@ def sanitize(data):
         actual=[(g["homeId"],g["awayId"]) for g in games if g["week"]==week]
         if len(actual)!=5 or set(actual)!=pairs:
             raise RuntimeError("ESPN did not return all expected matchups.")
-    return {"season":SEASON,"leagueId":LEAGUE_ID,"currentWeek":current,"updatedAt":datetime.now(timezone.utc).isoformat(),"games":games}
+    return {"season":SEASON,"leagueId":LEAGUE_ID,"currentWeek":current,"updatedAt":datetime.now(timezone.utc).isoformat(),"games":games,
+            "history":history(data)}
 
 def main():
     output=sanitize(fetch())

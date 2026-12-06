@@ -297,9 +297,13 @@ def smoke(browser, site, artifacts=None):
     feed = dict(currentWeek=13, updatedAt=now.isoformat(), season=2026,
                 leagueId=1358009922, games=deepcopy(games))
     feed["games"][0].update(final=True, scores=[99, 101])
+    # Optional season history: valid rows load, a malformed row is dropped without rejecting the feed.
+    feed["history"] = [{"week": 1, "homeId": 5, "awayId": 1, "scores": [120.5, 99.1], "projected": [118.2, None]},
+                       {"week": 1, "homeId": 5, "awayId": 5, "scores": [1, 2], "projected": [None, None]}]
     feed["games"][7].update(scores=[75, 125])
     page.evaluate("syncFeed()")
     expect(page.locator("#info0")).to_contain_text("ESPN final")
+    assert page.evaluate("feed.history") == [{"week": 1, "homeId": 5, "awayId": 1, "scores": [120.5, 99.1], "projected": [118.2, None]}]
     expect(page.locator("#syncstamp")).to_have_attribute("data-state", "live")
     expect(page.locator("#syncstamp")).to_contain_text("Live · ")
     expect(page.locator("#score-live")).to_be_visible()
