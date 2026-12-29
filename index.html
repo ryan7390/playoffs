@@ -2156,7 +2156,7 @@ function renderFinal() {
     ${pickups.length ? part('pickups', 'Best available pickups', `<div class="final-lists">${pickups.map(([slot,list]) => `<div><h3>${esc(slot)}</h3><ul class="final-picks">${list.map(p => {
       const more = gain(p,slot); return item(p, {status:p.status === 'WAIVERS' ? ' · on waivers' : '', gain:more ? `<br>Upgrade: ${more}` : ''}); }).join('')}</ul></div>`).join('')}</div>`) : ''}
     ${part('bench', 'Benches', `<div class="final-lists final-bench">${bench.map((list,i) => `<div><h3>${names[i]}</h3><ul class="final-picks">${list.map(p => item(p,{})).join('')}</ul></div>`).join('')}</div>`)}
-    <p class="muted"><small>${Object.keys(feed.nfl.ranks).length ? 'Matchup rank: how many points the opponent allows that position in our scoring. 1 is easiest, 32 is hardest. ' : ''}Projections by ESPN. Times are Central.${Object.keys(feed.nfl.weather).length ? ' Weather covers the three hours from kickoff, with wind in mph; amber can hurt passing and kicking. Forecasts by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.' : ''}</small></p>`;
+    <p class="muted"><small>${Object.keys(feed.nfl.ranks).length ? 'Matchup rank: how many points the opponent allows that position in our scoring. 1 is easiest, 32 is hardest. ' : ''}Projections by ESPN. Times are Central.${Object.keys(feed.nfl.weather).length ? ' Weather covers the three hours from kickoff, with wind in mph; amber can hurt passing and kicking. Forecasts by the National Weather Service.' : ''}</small></p>`;
 }
 
 function drawUI(change) {

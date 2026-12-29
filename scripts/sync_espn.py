@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -13,14 +14,15 @@ LEAGUE_ID = 1358009922
 SEASON = 2026
 URL = f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{SEASON}/segments/0/leagues/{LEAGUE_ID}"
 SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
-FORECAST = "https://api.open-meteo.com/v1/forecast"
-# Home teams that play under a fixed, retractable or canopy roof, and the open-air stadiums' coordinates.
+FORECAST = "https://api.weather.gov/gridpoints/"
+# Home teams that play under a fixed, retractable or canopy roof, and the open-air stadiums'
+# National Weather Service forecast grid cells (from api.weather.gov/points).
 ROOFED = {"ARI","ATL","DAL","DET","HOU","IND","LAC","LAR","LV","MIN","NO"}
-STADIUMS = {"BAL":(39.278,-76.623),"BUF":(42.774,-78.787),"CAR":(35.226,-80.853),"CHI":(41.862,-87.617),"CIN":(39.095,-84.516),
-            "CLE":(41.506,-81.699),"DEN":(39.744,-105.020),"GB":(44.501,-88.062),"JAX":(30.324,-81.637),"KC":(39.049,-94.484),
-            "MIA":(25.958,-80.239),"NE":(42.091,-71.264),"NYG":(40.813,-74.074),"NYJ":(40.813,-74.074),"PHI":(39.901,-75.168),
-            "PIT":(40.447,-80.016),"SEA":(47.595,-122.332),"SF":(37.403,-121.970),"TB":(27.976,-82.503),"TEN":(36.166,-86.771),
-            "WSH":(38.908,-76.864)}
+STADIUMS = {"BAL":"LWX/109,90","BUF":"BUF/39,42","CAR":"GSP/118,65","CHI":"LOT/76,72","CIN":"ILN/35,38",
+            "CLE":"CLE/83,65","DEN":"BOU/62,62","GB":"GRB/78,31","JAX":"JAX/66,64","KC":"EAX/47,48",
+            "MIA":"MFL/107,58","NE":"BOX/67,88","NYG":"OKX/30,46","NYJ":"OKX/30,46","PHI":"PHI/50,76",
+            "PIT":"PBZ/77,66","SEA":"SEW/124,67","SF":"MTR/97,86","TB":"TBW/69,99","TEN":"OHX/51,57",
+            "WSH":"LWX/102,73"}
 EXPECTED = {
   12: {(10,11),(5,9),(12,1),(7,2),(8,6)},
   13: {(5,10),(11,12),(9,7),(1,8),(2,6)},
@@ -71,18 +73,11 @@ def fetch_schedule(week):
     with build_opener(NoRedirect()).open(Request(SCOREBOARD+"?"+query, headers={"Accept":"application/json"}),timeout=20) as response:
         return json.load(response)
 
-def fetch_forecast(schedule):
-    """Hourly forecasts for the open-air home stadiums, in the order open_air() lists them. Sends only coordinates."""
-    teams = open_air(schedule)
-    days = [datetime.strptime(schedule[team]["kickoff"],"%Y-%m-%dT%H:%M:%SZ") for team in teams]
-    query = urlencode({"latitude":",".join(str(STADIUMS[team][0]) for team in teams),
-                       "longitude":",".join(str(STADIUMS[team][1]) for team in teams),
-                       "hourly":"temperature_2m,precipitation_probability,snowfall,wind_speed_10m,wind_gusts_10m",
-                       "temperature_unit":"fahrenheit","wind_speed_unit":"mph","timezone":"GMT",
-                       "start_date":f"{min(days):%Y-%m-%d}","end_date":f"{max(days)+timedelta(hours=GAME_HOURS):%Y-%m-%d}"}, safe=",")
-    with build_opener(NoRedirect()).open(Request(FORECAST+"?"+query, headers={"Accept":"application/json"}),timeout=20) as response:
-        found = json.load(response)
-    return found if isinstance(found,list) else [found]
+def fetch_forecast(team):
+    """The National Weather Service forecast for one open-air stadium."""
+    with build_opener(NoRedirect()).open(Request(FORECAST+STADIUMS[team], headers={
+            "Accept":"application/geo+json","User-Agent":"fantasy-football-weather"}),timeout=20) as response:
+        return json.load(response)
 
 def request(params, extra=None):
     s2 = os.environ.get("ESPN_S2","").strip()
@@ -278,31 +273,35 @@ def nfl_schedule(data):
     return out
 
 GAME_HOURS = 3
+DURATION = re.compile(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?)?$")
 
-def open_air(schedule):
-    return sorted(team for team, game in schedule.items() if game["home"] and team in STADIUMS)
+def game_hours(layer, kickoff):
+    """A forecast layer's values for the hours of one game; each entry covers a time span."""
+    found = []
+    for row in (layer or {}).get("values") or []:
+        start, _, length = str(row.get("validTime")).partition("/")
+        size, value = DURATION.match(length), number(row.get("value"))
+        if not size or value is None:
+            continue
+        start = datetime.fromisoformat(start)
+        end = start + timedelta(days=int(size[1] or 0), hours=int(size[2] or 0))
+        found += [value for n in range(GAME_HOURS) if start <= kickoff+timedelta(hours=n) < end]
+    return found
 
-def game_weather(schedule, forecasts):
-    """Per home team: a roof, or the forecast over the game's three hours (averages; worst gust and rain chance)."""
-    out = {team:{"roof":True} for team, game in schedule.items() if game["home"] and team in ROOFED}
-    teams = open_air(schedule)
-    if len(forecasts) != len(teams):
-        return out
-    for team, forecast in zip(teams, forecasts):
-        hourly = forecast.get("hourly") or {}
-        kickoff = datetime.strptime(schedule[team]["kickoff"],"%Y-%m-%dT%H:%M:%SZ")
-        # Kickoffs a few minutes past the hour use that hour; the forecast is hourly.
-        hours = {(kickoff.replace(minute=0)+timedelta(hours=n)).strftime("%Y-%m-%dT%H:%M") for n in range(GAME_HOURS)}
-        spots = [i for i, hour in enumerate(hourly.get("time") or []) if hour in hours]
-        def values(key):
-            series = hourly.get(key) or []
-            return [value for value in (number(series[i]) for i in spots if i < len(series)) if value is not None]
-        temp, wind, gust = values("temperature_2m"), values("wind_speed_10m"), values("wind_gusts_10m")
-        rain, snow = values("precipitation_probability"), values("snowfall")
-        if len(spots) == GAME_HOURS and temp and wind:
-            out[team] = {"temp":round(sum(temp)/len(temp)),"wind":round(sum(wind)/len(wind)),"gust":round(max(gust)) if gust else None,
-                         "rain":round(max(rain)) if rain else None,"snow":sum(snow) > 0}
-    return out
+def stadium_weather(team, kickoff, forecast=None):
+    """A roof, or the forecast over the game's three hours (averages; worst gust and rain chance). None if not out yet."""
+    if team in ROOFED:
+        return {"roof":True}
+    # Kickoffs a few minutes past the hour use that hour.
+    kickoff = datetime.fromisoformat(kickoff.replace("Z","+00:00")).replace(minute=0)
+    layers = (forecast or {}).get("properties") or {}
+    temp, wind, gust, rain, snow = (game_hours(layers.get(key), kickoff) for key in
+                                    ("temperature","windSpeed","windGust","probabilityOfPrecipitation","snowfallAmount"))
+    if len(temp) != GAME_HOURS or len(wind) != GAME_HOURS:
+        return None
+    mph = 0.621371  # the service reports km/h and Celsius
+    return {"temp":round(sum(temp)/GAME_HOURS*9/5+32),"wind":round(sum(wind)/GAME_HOURS*mph),
+            "gust":round(max(gust)*mph) if gust else None,"rain":round(max(rain)) if rain else None,"snow":any(v > 0 for v in snow)}
 
 def sanitize(data):
     if not isinstance(data,dict) or data.get("id")!=LEAGUE_ID or data.get("seasonId")!=SEASON:

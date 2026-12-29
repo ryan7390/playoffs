@@ -225,17 +225,28 @@ class PlayoffTests(TestCase):
         self.assertNotIn("available", feed)
         self.assertNotIn("nfl", feed)
 
-    def test_weather_covers_the_game_hours_and_skips_roofs(self):
-        from scripts.sync_espn import game_weather
-        schedule = {"CHI": {"opponent": "DET", "home": True, "kickoff": "2027-01-03T21:25:00Z"},
-                    "DET": {"opponent": "CHI", "home": False, "kickoff": "2027-01-03T21:25:00Z"},
-                    "ARI": {"opponent": "LV", "home": True, "kickoff": "2027-01-03T21:05:00Z"}}
-        hours = [f"2027-01-03T{hour}:00" for hour in range(20, 24)] + ["2027-01-04T00:00"]
-        forecast = {"hourly": {"time": hours, "temperature_2m": [99, 40, 38, 36, 99], "wind_speed_10m": [99, 10, 14, 12, 99],
-                               "wind_gusts_10m": [99, 20, 31.4, 22, 99], "precipitation_probability": [99, 5, 40, None, 99],
-                               "snowfall": [9, 0, 0, 0, 9]}}
-        self.assertEqual(game_weather(schedule, [forecast]), {
-            "ARI": {"roof": True}, "CHI": {"temp": 38, "wind": 12, "gust": 31, "rain": 40, "snow": False}})
-        self.assertEqual(game_weather(schedule, []), {"ARI": {"roof": True}})
-        forecast["hourly"]["time"] = hours[:3]  # the forecast ends before the game does
-        self.assertEqual(game_weather(schedule, [forecast]), {"ARI": {"roof": True}})
+    def test_weather_covers_only_the_game_hours(self):
+        from scripts.sync_espn import stadium_weather
+        def layer(*rows):
+            return {"values": [{"validTime": f"2027-01-0{when}:00:00+00:00/{length}", "value": value} for when, length, value in rows]}
+        forecast = {"properties": {
+            "temperature": layer(("3T20", "PT1H", 40), ("3T21", "PT2H", 5), ("3T23", "PT1H", 2), ("4T00", "P1D", 40)),
+            "windSpeed": layer(("3T18", "PT4H", 16), ("3T22", "PT6H", 24)),
+            "windGust": layer(("3T20", "PT1H", 99), ("3T21", "PT5H", 32)),
+            "probabilityOfPrecipitation": layer(("3T12", "PT10H", 20), ("3T22", "PT6H", None)),
+            "snowfallAmount": layer(("3T12", "PT6H", 3), ("3T18", "PT6H", 0))}}
+        self.assertEqual(stadium_weather("CHI", "2027-01-03T21:25:00Z", forecast),
+                         {"temp": 39, "wind": 13, "gust": 20, "rain": 20, "snow": False})
+        self.assertIsNone(stadium_weather("CHI", "2027-01-09T21:25:00Z", forecast))  # not forecast that far ahead
+        self.assertIsNone(stadium_weather("CHI", "2027-01-03T21:25:00Z", {}))
+        self.assertEqual(stadium_weather("ARI", "2027-01-03T21:05:00Z"), {"roof": True})
+
+    def test_one_failed_forecast_keeps_the_previous_one(self):
+        def fetch(team):
+            if team == "CHI":
+                raise OSError("fixture outage")
+            return {}
+        schedule = {team: {"opponent": "KC", "home": True, "kickoff": "2027-01-03T21:25:00Z"} for team in ("CHI", "ARI", "GB")}
+        before = {"weather": {"CHI": {"temp": 46, "wind": 12}}}
+        with patch.multiple(server, nfl=before, fetch_forecast=fetch):
+            self.assertEqual(server.load_weather(schedule), {"CHI": {"temp": 46, "wind": 12}, "ARI": {"roof": True}})

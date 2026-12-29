@@ -8,8 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, available, fetch, fetch_available, fetch_forecast, fetch_ratings,
-                               fetch_rosters, fetch_schedule, fetch_week, finalists, game_weather, lineups, matchup_ranks, nfl_schedule, sanitize, week_projections)
+from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, ROOFED, STADIUMS, available, fetch, fetch_available, fetch_forecast, fetch_ratings,
+                               fetch_rosters, fetch_schedule, fetch_week, finalists, lineups, matchup_ranks, nfl_schedule, stadium_weather,
+                               sanitize, week_projections)
 
 ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
@@ -109,9 +110,20 @@ def fill_rosters():
     with ThreadPoolExecutor(max_workers=3) as pool:
         for job in jobs:
             pool.submit(store, *job)
-    schedule = nfl.get("schedule")
-    if schedule:
-        store("game forecasts", lambda: game_weather(schedule, fetch_forecast(schedule)), save_nfl("weather"))
+    store("game weather", lambda: load_weather(nfl.get("schedule", {})), save_nfl("weather"))
+
+def load_weather(schedule):
+    """Weather by home team, one request per open-air stadium. A failed one keeps its previous forecast."""
+    def load(team):
+        try:
+            return stadium_weather(team, schedule[team]["kickoff"], None if team in ROOFED else fetch_forecast(team))
+        except Exception:
+            print(f"Forecast for {team} unavailable; will retry later", flush=True)
+            return None
+    teams = [team for team, game in schedule.items() if game["home"] and (team in ROOFED or team in STADIUMS)]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        found = dict(zip(teams, pool.map(load, teams)))
+    return {**nfl.get("weather", {}), **{team: weather for team, weather in found.items() if weather}}
 
 def fill_projections():
     global projection_worker
