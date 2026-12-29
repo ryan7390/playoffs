@@ -41,7 +41,7 @@ ROSTER_TTL = 900
 pickups = {}
 # NFL opponents, kickoffs and matchup ranks for that week.
 nfl = {}
-PICKUP_SLOTS = {"D/ST": 16, "K": 17, "FLEX": 23}
+PICKUP_SLOTS = {"D/ST": 16, "K": 17, "FLEX": 23, "QB": 0}
 
 def publish():
     """Serialize the latest feed with whatever past-week projections are known."""
