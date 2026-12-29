@@ -2108,7 +2108,7 @@ function weatherText(player) {
   const game = feed.nfl.schedule[player.nfl], sky = game && feed.nfl.weather[game.home ? player.nfl : game.opponent];
   if (!sky) return '';
   if (sky.roof) return '<span class="final-weather">Roof</span>';
-  const wind = sky.gust >= 25 && sky.gust > sky.wind ? `wind ${sky.wind}, gusts ${sky.gust}` : `wind ${sky.wind} mph`;
+  const wind = sky.gust >= 20 && sky.gust > sky.wind ? `wind ${sky.wind}, gusts ${sky.gust}` : `wind ${sky.wind} mph`;
   const wet = sky.rain >= 20 ? ` · ${sky.snow ? 'snow' : 'rain'} ${sky.rain}%` : '';
   const rough = sky.wind >= 15 || sky.gust >= 30 || sky.rain >= 50 || sky.temp <= 20;
   return `<span class="final-weather ${rough ? 'is-rough' : ''}">${sky.temp}° · ${wind}${wet}</span>`;
