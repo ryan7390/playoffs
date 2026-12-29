@@ -475,8 +475,17 @@ def check_championship(browser, site, artifacts=None):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/league.json", lambda route: route.fulfill(json=feed))
         feed.update(playoffs=[], updatedAt=now.isoformat())
-        page.goto(site)
         panel = page.locator("#championship")
+        if width == 412:
+            # Lineups can reach the feed after the first load without a newer timestamp; the page picks them up itself.
+            final = feed.pop("final")
+            page.goto(site)
+            expect(page.locator("#syncstamp")).not_to_have_attribute("data-state", "checking")
+            expect(panel).to_be_hidden()
+            feed["final"] = final
+            expect(panel).to_be_visible(timeout=12000)
+        else:
+            page.goto(site)
         expect(panel).to_be_visible()
         expect(page.locator(".final-totals")).to_contain_text("110.0")
         expect(page.locator(".final-totals .is-ahead")).to_contain_text("110.0")

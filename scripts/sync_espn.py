@@ -166,8 +166,9 @@ def semifinal_winner(game):
     if game["winnerId"] is not None:
         return game["winnerId"]
     for team, side, other in ((game["homeId"],0,1), (game["awayId"],1,0)):
-        score, projected = game["scores"][side], game["projected"][other]
-        if score is not None and projected is not None and score - projected >= SAFE_LEAD:
+        score, rival, projected = game["scores"][side], game["scores"][other], game["projected"][other]
+        # ESPN's live projection can trail the points already scored, so use whichever is higher.
+        if None not in (score, rival, projected) and score - max(rival, projected) >= SAFE_LEAD:
             return team
     return None
 

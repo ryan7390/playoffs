@@ -3134,7 +3134,7 @@ function showFeed(problem) {
 }
 
 // One sync at a time; taps, the timer and returning to the page share it.
-let syncing = null, lastSync = 0;
+let syncing = null, lastSync = 0, finalRetries = 0;
 function syncFeed() {
   syncing ??= fetchFeed().finally(() => { syncing = null; lastSync = Date.now(); });
   return syncing;
@@ -3145,6 +3145,13 @@ async function fetchFeed() {
     const response = await fetch('./league.json', {cache:'no-store'});
     if (!response.ok) throw Error('Feed unavailable');
     const next = normalizeFeed(await response.json());
+    // A server that just started adds lineups and past projections to the same update moments later.
+    if (next.currentWeek >= 15 && !next.final && finalRetries < 6) { finalRetries++; setTimeout(syncFeed, 7000); }
+    if (Date.parse(next.updatedAt) === updated()) {
+      Object.assign(feed, {history:next.history, nfl:next.nfl, final:next.final});
+      renderFinal();
+      if (result) renderLuck();
+    }
     if (Date.parse(next.updatedAt) <= updated()) { showFeed(false); renderCutLine(); if (result) noteVisit(result); return; }
     const previousCut = feed ? cutView() : null;
     const changed = !feed || feed.currentWeek !== next.currentWeek || JSON.stringify(feed.games) !== JSON.stringify(next.games);

@@ -145,6 +145,7 @@ class PlayoffTests(TestCase):
         self.assertEqual(finalists([safe, semi(12, 2, [104.34, 141.6], [111.39, 141.6])]), [2, 9])
         self.assertEqual(finalists([safe, semi(12, 2, [104.34, 141.6], [120.0, 141.6])]), [])
         self.assertEqual(finalists([safe, semi(12, 2, [None, None], [None, None])]), [])
+        self.assertEqual(finalists([safe, semi(12, 2, [120.0, 141.6], [111.72, 141.6])]), [])
 
     def test_only_finalist_names_are_published(self):
         from scripts.sync_espn import lineups
