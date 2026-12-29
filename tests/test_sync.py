@@ -170,7 +170,8 @@ class PlayoffTests(TestCase):
             raise RuntimeError("fixture outage")
         base = {"currentWeek": 16, "games": [], "history": [], "playoffs": []}
         with patch.multiple(server, latest=base, rosters={}, rosters_tried=float("-inf"), cached=None, fetch_rosters=broken,
-                            pickups={}, fetch_available=lambda slot, week: broken(week)):
+                            pickups={}, fetch_available=lambda slot, week: broken(week),
+                            nfl={}, fetch_schedule=broken, fetch_ratings=broken):
             server.publish()
             before = server.cached
             server.fill_rosters()
@@ -190,3 +191,20 @@ class PlayoffTests(TestCase):
         self.assertEqual([row["name"] for row in rows], ["High", "Low"])
         self.assertEqual(rows[0], {"name": "High", "position": "K", "nfl": "DAL", "injury": None, "projected": 9,
                                    "average": None, "status": "WAIVERS", "owned": 41.5, "recent": [[16, 7]]})
+
+    def test_matchup_ranks_put_the_most_points_allowed_first(self):
+        from scripts.sync_espn import NFL_TEAMS, matchup_ranks
+        allowed = {str(team): {"average": 10 + team / 10, "rank": 99} for team in NFL_TEAMS}
+        ranks = matchup_ranks({"positionAgainstOpponent": {"positionalRatings": {
+            "1": {"ratingsByOpponent": allowed}, "2": {"ratingsByOpponent": {"1": {"average": 5}}}}}})
+        self.assertEqual(list(ranks), ["QB"])  # an incomplete position is left out, not half ranked
+        self.assertEqual((ranks["QB"]["HOU"], ranks["QB"]["ATL"]), (1, 32))
+
+    def test_schedule_gives_both_teams_their_opponent(self):
+        from scripts.sync_espn import nfl_schedule
+        def event(home, away, date="2027-01-03T18:00Z"):
+            return {"date": date, "competitions": [{"competitors": [
+                {"homeAway": "home", "team": {"abbreviation": home}}, {"homeAway": "away", "team": {"abbreviation": away}}]}]}
+        self.assertEqual(nfl_schedule({"events": [event("CHI", "DET"), event("CHI", "???"), event("KC", "LAC", "TBD")]}), {
+            "CHI": {"opponent": "DET", "home": True, "kickoff": "2027-01-03T18:00:00Z"},
+            "DET": {"opponent": "CHI", "home": False, "kickoff": "2027-01-03T18:00:00Z"}})

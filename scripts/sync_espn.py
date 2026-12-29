@@ -12,6 +12,7 @@ from urllib.error import HTTPError, URLError
 LEAGUE_ID = 1358009922
 SEASON = 2026
 URL = f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{SEASON}/segments/0/leagues/{LEAGUE_ID}"
+SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
 EXPECTED = {
   12: {(10,11),(5,9),(12,1),(7,2),(8,6)},
   13: {(5,10),(11,12),(9,7),(1,8),(2,6)},
@@ -51,6 +52,16 @@ def fetch_available(slot, week):
                          "sortPercOwned":{"sortPriority":1,"sortAsc":False},"limit":60,"offset":0,
                          "filterStatsForTopScoringPeriodIds":{"value":4,"additionalValue":[f"00{SEASON}",f"11{SEASON}{week}"]}}}
     return request([("view","kona_player_info"),("scoringPeriodId",week)], {"X-Fantasy-Filter":json.dumps(chosen)})
+
+def fetch_ratings(week):
+    """ESPN's points allowed to each position by every NFL team, in this league's scoring."""
+    return request([("view","mPositionalRatings"),("scoringPeriodId",week)])
+
+def fetch_schedule(week):
+    """The public NFL scoreboard for one regular-season week. Sends no league cookies."""
+    query = urlencode({"seasontype":2,"week":week,"dates":SEASON})
+    with build_opener(NoRedirect()).open(Request(SCOREBOARD+"?"+query, headers={"Accept":"application/json"}),timeout=20) as response:
+        return json.load(response)
 
 def request(params, extra=None):
     s2 = os.environ.get("ESPN_S2","").strip()
@@ -213,6 +224,35 @@ def lineups(data, week):
             rows.append({"slot":SLOTS.get(entry.get("lineupSlotId"),"?"), **player_fields(player, week)})
         if rows:
             out[team["id"]] = rows
+    return out
+
+def matchup_ranks(data):
+    """Per position, each NFL opponent's rank by points allowed: 1 gives up the most (easiest)."""
+    ratings = ((data.get("positionAgainstOpponent") or {}).get("positionalRatings") or {}) if isinstance(data,dict) else {}
+    out = {}
+    for key, position in POSITIONS.items():
+        teams = (ratings.get(str(key)) or {}).get("ratingsByOpponent") or {}
+        averages = {NFL_TEAMS[number_id]:number(row.get("average")) for number_id, row in
+                    ((int(team), row) for team, row in teams.items() if str(team).isdigit())
+                    if number_id in NFL_TEAMS and isinstance(row,dict) and number(row.get("average")) is not None}
+        if len(averages) == len(NFL_TEAMS) and len(set(averages.values())) > 1:
+            out[position] = {team:rank for rank, team in enumerate(sorted(averages, key=lambda team: (-averages[team], team)), 1)}
+    return out
+
+def nfl_schedule(data):
+    """Each NFL team's opponent, home or away, and kickoff time (UTC)."""
+    out, known = {}, set(NFL_TEAMS.values())
+    for event in data.get("events",[]) if isinstance(data,dict) else []:
+        sides = {side.get("homeAway"):(side.get("team") or {}).get("abbreviation")
+                 for side in ((event.get("competitions") or [{}])[0].get("competitors") or [])}
+        try:
+            kickoff = datetime.fromisoformat(str(event.get("date")).replace("Z","+00:00")).astimezone(timezone.utc)
+        except ValueError:
+            continue
+        home, away = sides.get("home"), sides.get("away")
+        if home in known and away in known and home != away:
+            for team, opponent in ((home, away), (away, home)):
+                out[team] = {"opponent":opponent,"home":team == home,"kickoff":kickoff.strftime("%Y-%m-%dT%H:%M:%SZ")}
     return out
 
 def sanitize(data):

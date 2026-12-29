@@ -7,8 +7,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, available, fetch, fetch_available, fetch_rosters,
-                               fetch_week, finalists, lineups, sanitize, week_projections)
+from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, available, fetch, fetch_available, fetch_ratings,
+                               fetch_rosters, fetch_schedule, fetch_week, finalists, lineups, matchup_ranks, nfl_schedule, sanitize, week_projections)
 
 ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
@@ -39,6 +39,8 @@ rosters_tried = float("-inf")
 ROSTER_TTL = 900
 # Best unowned players for the final, by lineup slot.
 pickups = {}
+# NFL opponents, kickoffs and matchup ranks for that week.
+nfl = {}
 PICKUP_SLOTS = {"D/ST": 16, "K": 17, "FLEX": 23}
 
 def publish():
@@ -57,10 +59,12 @@ def publish():
                       "projected": sum(player["projected"] is not None for player in players)}}
     if pickups:
         data["available"] = pickups
+    if nfl:
+        data["nfl"] = nfl
     cached = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
 
 def fill_rosters():
-    global rosters, rosters_tried, pickups
+    global rosters, rosters_tried, pickups, nfl
     now = time.monotonic()
     if latest.get("currentWeek", 0) < FIRST_PLAYOFF_WEEK or now - rosters_tried < ROSTER_TTL:
         return
@@ -74,6 +78,17 @@ def fill_rosters():
         with projection_lock:
             pickups = {**pickups, label: best}
             publish()
+    for label, load in (("schedule", lambda: nfl_schedule(fetch_schedule(FINAL_WEEK))),
+                        ("ranks", lambda: matchup_ranks(fetch_ratings(FINAL_WEEK)))):
+        try:
+            found = load()
+        except Exception:
+            print(f"ESPN NFL {label} unavailable; will retry later", flush=True)
+            continue
+        if found:
+            with projection_lock:
+                nfl = {**nfl, label: found}
+                publish()
     try:
         found = lineups(fetch_rosters(FINAL_WEEK), FINAL_WEEK)
     except Exception:

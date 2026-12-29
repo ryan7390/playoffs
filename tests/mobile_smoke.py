@@ -437,6 +437,81 @@ def check_since_visit(browser, site):
     context.close()
 
 
+def check_championship(browser, site, artifacts=None):
+    """The finalists' section: projected, live and final states, pickups, and bad data."""
+    now = datetime.now(timezone.utc)
+    kickoff, past = (now + timedelta(days=3)).isoformat(), (now - timedelta(hours=1)).isoformat()
+
+    def player(slot, name, position, nfl, projected, **extra):
+        return dict(slot=slot, name=name, position=position, nfl=nfl, injury="ACTIVE", projected=projected, average=9, **extra)
+
+    def lineup(tag, shift):
+        slots = [("QB", "QB", "CHI"), ("RB", "RB", "LV"), ("RB", "RB", "TEN"), ("WR", "WR", "CHI"), ("WR", "WR", "DAL"), ("WR", "WR", "BUF"),
+                 ("TE", "TE", "CHI"), ("FLEX", "RB", "TB"), ("D/ST", "D/ST", "TB"), ("K", "K", "LV"), ("BE", "WR", "PIT")]
+        return [player(slot, f"{tag} Featherstonehaugh-Montgomery {i}", position, nfl, 10 + shift) for i, (slot, position, nfl) in enumerate(slots)]
+    schedule = {}
+    for home, away in (("CHI", "DET"), ("LV", "ARI"), ("TEN", "PIT"), ("DAL", "NYG"), ("BUF", "MIA"), ("TB", "LAR"), ("KC", "LAC")):
+        schedule[home] = {"opponent": away, "home": True, "kickoff": past if home == "KC" else kickoff}
+        schedule[away] = {"opponent": home, "home": False, "kickoff": past if home == "KC" else kickoff}
+    lineups = {"2": lineup("Moore", 1), "9": lineup("Lyle", 0)}
+    lineups["2"][5].update(injury="QUESTIONABLE", name="<b>Bold</b> Name")
+    lineups["2"].append({"slot": "WR", "name": None})
+    page = browser.new_page()
+    page.route("**/league.json", lambda route: route.fulfill(status=503, json={}))
+    page.goto(site)
+    expect(page.locator("#championship")).to_be_hidden()
+    games = page.evaluate("G.map(g => ({week:g.w, homeId:T[g.a].id, awayId:T[g.b].id, final:false, scores:[null,null], projected:[null,null]}))")
+    page.close()
+    feed = dict(currentWeek=16, updatedAt=now.isoformat(), season=2026, leagueId=1358009922, history=[],
+                games=games, final={"week": 17, "teamIds": [2, 9], "lineups": lineups}, playoffs=[],
+                nfl={"schedule": schedule, "ranks": {"QB": {"DET": 1}, "WR": {"MIA": 23, "NYG": 19, "DET": "x"}}},
+                available={"D/ST": [player("D/ST", "Bills D/ST", "D/ST", "BUF", 13, status="WAIVERS"),
+                                    player("D/ST", "Chiefs D/ST", "D/ST", "KC", 14, status="FREEAGENT")],
+                           "K": [player("K", "Low Kicker", "K", "TEN", 5, status="FREEAGENT")]})
+    for width in (320, 412, 1280):
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/league.json", lambda route: route.fulfill(json=feed))
+        feed.update(playoffs=[], updatedAt=now.isoformat())
+        page.goto(site)
+        panel = page.locator("#championship")
+        expect(panel).to_be_visible()
+        expect(page.locator(".final-totals")).to_contain_text("110.0")
+        expect(page.locator(".final-totals .is-ahead")).to_contain_text("110.0")
+        assert page.locator(".final-table tbody tr").count() == 10
+        first = page.locator(".final-table tbody tr").first
+        expect(first).to_contain_text("vs DET")
+        expect(first.locator(".fit-easy")).to_have_count(2)
+        # Names are escaped, injuries are tagged, and a rank that isn't a number shows no chip.
+        expect(panel).to_contain_text("<b>Bold</b> Name Q")
+        assert page.locator(".final-table .fit").count() == 6
+        page.locator('[data-part="pickups"] summary').click()
+        picks = page.locator('[data-part="pickups"]')
+        expect(picks).to_contain_text("on waivers")
+        expect(picks).to_contain_text("+2.0")
+        expect(picks).not_to_contain_text("Chiefs D/ST")  # already kicked off
+        expect(picks.locator("li", has_text="Low Kicker")).not_to_contain_text("Upgrade")
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        assert page.evaluate("[...document.querySelectorAll('.final-table td')].every(c => c.scrollWidth <= c.clientWidth + 1)")
+        if artifacts:
+            page.screenshot(path=artifacts / f"championship-{width}.png", full_page=False)
+        # A later update keeps an opened list open and shows live scores, home and away in the right order.
+        game = {"week": 17, "homeId": 9, "awayId": 2, "winnerId": None, "scores": [44.5, 61.25], "projected": [120, 118.4]}
+        feed.update(playoffs=[game], updatedAt=(now + timedelta(seconds=30)).isoformat())
+        page.evaluate("syncFeed()")
+        expect(page.locator(".final-totals div").first).to_contain_text("61.3")
+        expect(page.locator(".final-totals div").first).to_contain_text("on pace for 118.4")
+        expect(picks).to_have_attribute("open", "")
+        game["winnerId"] = 9
+        feed.update(updatedAt=(now + timedelta(seconds=60)).isoformat())
+        page.evaluate("syncFeed()")
+        expect(page.locator(".final-totals div").last).to_contain_text("Champion")
+        expect(picks).to_have_count(0)
+        assert not errors, errors
+        page.close()
+
+
 def check_layout(browser, site, artifacts=None):
     for width, height in [(320, 680), (1280, 900)]:
         page = browser.new_page(viewport={"width": width, "height": height})
@@ -462,14 +537,16 @@ if __name__ == "__main__":
     parser.add_argument("--url", default="http://127.0.0.1:8080/")
     parser.add_argument("--browser", choices=["chromium", "webkit"], default="chromium")
     parser.add_argument("--executable")
+    parser.add_argument("--only", choices=["smoke", "since-visit", "championship", "layout"], help="run one check, so checks can run in parallel")
     parser.add_argument("--artifacts", type=Path)
     args = parser.parse_args()
     if args.artifacts:
         args.artifacts.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = getattr(p, args.browser).launch(executable_path=args.executable)
-        smoke(browser, args.url, args.artifacts)
-        check_since_visit(browser, args.url)
-        check_layout(browser, args.url, args.artifacts)
+        checks = {"smoke": smoke, "since-visit": check_since_visit, "championship": check_championship, "layout": check_layout}
+        for name, check in checks.items():
+            if args.only in (None, name):
+                check(browser, args.url, *([] if name == "since-visit" else [args.artifacts]))
         browser.close()
     print(f"{args.browser} mobile smoke and narrow/desktop layouts passed")
