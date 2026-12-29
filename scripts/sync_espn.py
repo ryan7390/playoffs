@@ -41,6 +41,10 @@ def fetch_week(week):
     """One completed week's box scores, which carry each starter's ESPN projection."""
     return request([("view","mMatchupScore"),("view","mBoxscore"),("scoringPeriodId",week)])
 
+def fetch_rosters(week):
+    """Every team's roster for one scoring period, with player projections for that week."""
+    return request([("view","mRoster"),("view","mTeam"),("scoringPeriodId",week)])
+
 def request(params):
     s2 = os.environ.get("ESPN_S2","").strip()
     swid = os.environ.get("SWID","").strip()
@@ -109,6 +113,69 @@ def week_projections(data, week):
                 out[team] = round(total, 2)
     return out
 
+FIRST_PLAYOFF_WEEK, FINAL_WEEK = 15, 17
+POSITIONS = {1:"QB",2:"RB",3:"WR",4:"TE",5:"K",16:"D/ST"}
+SLOTS = {0:"QB",2:"RB",3:"RB/WR",4:"WR",5:"WR/TE",6:"TE",7:"OP",16:"D/ST",17:"K",20:"BE",21:"IR",23:"FLEX"}
+NFL_TEAMS = {1:"ATL",2:"BUF",3:"CHI",4:"CIN",5:"CLE",6:"DAL",7:"DEN",8:"DET",9:"GB",10:"TEN",11:"IND",12:"KC",13:"LV",
+             14:"LAR",15:"MIA",16:"MIN",17:"NE",18:"NO",19:"NYG",20:"NYJ",21:"PHI",22:"ARI",23:"PIT",24:"LAC",25:"SF",
+             26:"SEA",27:"TB",28:"WSH",29:"CAR",30:"JAX",33:"BAL",34:"HOU"}
+INJURIES = {"ACTIVE","QUESTIONABLE","DOUBTFUL","OUT","INJURY_RESERVE","DAY_TO_DAY","SUSPENSION"}
+
+def playoff_games(data):
+    """Championship-bracket matchups. Optional data: byes and bad rows are skipped, never fatal."""
+    current = data.get("status",{}).get("currentMatchupPeriod")
+    rows = []
+    for game in data.get("schedule",[]) if isinstance(current,int) else []:
+        week = game.get("matchupPeriodId")
+        home, away = game.get("home") or {}, game.get("away") or {}
+        ids = [home.get("teamId"), away.get("teamId")]
+        if (not isinstance(week,int) or not FIRST_PLAYOFF_WEEK <= week <= FINAL_WEEK or
+                game.get("playoffTierType") != "WINNERS_BRACKET" or not all(isinstance(i,int) for i in ids)):
+            continue
+        def points(live, fallback, shown):
+            return [live_value(side, live, fallback, projection=True) if shown else None for side in (home, away)]
+        winner = {"HOME":ids[0],"AWAY":ids[1]}.get(game.get("winner"))
+        rows.append({"week":week,"homeId":ids[0],"awayId":ids[1],"winnerId":winner,
+                     "scores":points("totalPointsLive","totalPoints",week == current) if winner is None
+                              else points("totalPoints","totalPointsLive",True),
+                     "projected":points("totalProjectedPointsLive","totalProjectedPoints",week == current and winner is None)})
+    return sorted(rows, key=lambda row: (row["week"], row["homeId"]))
+
+def finalists(games):
+    """The two teams in the final: ESPN's Week 17 matchup, else both semifinal winners. Otherwise empty."""
+    final = [game for game in games if game["week"] == FINAL_WEEK]
+    if len(final) == 1:
+        return sorted([final[0]["homeId"], final[0]["awayId"]])
+    winners = {game["winnerId"] for game in games if game["week"] == FINAL_WEEK-1}
+    return sorted(winners) if not final and len(winners) == 2 and None not in winners else []
+
+def lineups(data, week):
+    """Allowlisted lineup fields per team: slot, player, position, NFL team, injury, projection, average."""
+    out = {}
+    for team in data.get("teams",[]) if isinstance(data,dict) else []:
+        if not isinstance(team.get("id"),int):
+            continue
+        rows = []
+        for entry in (team.get("roster") or {}).get("entries",[]) or []:
+            player = (entry.get("playerPoolEntry") or {}).get("player") or {}
+            name = player.get("fullName")
+            if not isinstance(name,str) or not name.strip():
+                continue
+            projected = average = None
+            for stat in player.get("stats") or []:
+                if stat.get("statSourceId") == 1 and stat.get("scoringPeriodId") == week and stat.get("statSplitTypeId",1) == 1:
+                    projected = number(stat.get("appliedTotal"))
+                elif stat.get("statSourceId") == 0 and stat.get("statSplitTypeId") == 0 and stat.get("seasonId") == SEASON:
+                    average = number(stat.get("appliedAverage"))
+            injury = player.get("injuryStatus")
+            rows.append({"slot":SLOTS.get(entry.get("lineupSlotId"),"?"),"name":name.strip()[:60],
+                         "position":POSITIONS.get(player.get("defaultPositionId"),"?"),
+                         "nfl":NFL_TEAMS.get(player.get("proTeamId")),"injury":injury if injury in INJURIES else None,
+                         "projected":projected,"average":average})
+        if rows:
+            out[team["id"]] = rows
+    return out
+
 def sanitize(data):
     if not isinstance(data,dict) or data.get("id")!=LEAGUE_ID or data.get("seasonId")!=SEASON:
         raise RuntimeError("Unexpected league or season response.")
@@ -155,7 +222,7 @@ def sanitize(data):
         if len(actual)!=5 or set(actual)!=pairs:
             raise RuntimeError("ESPN did not return all expected matchups.")
     return {"season":SEASON,"leagueId":LEAGUE_ID,"currentWeek":current,"updatedAt":datetime.now(timezone.utc).isoformat(),"games":games,
-            "history":history(data)}
+            "history":history(data),"playoffs":playoff_games(data)}
 
 def main():
     output=sanitize(fetch())

@@ -7,7 +7,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from scripts.sync_espn import fetch, fetch_week, sanitize, week_projections
+from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, fetch, fetch_rosters, fetch_week, finalists,
+                               lineups, sanitize, week_projections)
 
 ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
@@ -31,6 +32,11 @@ projection_tries = {}
 projection_lock = threading.Lock()
 projection_worker = None
 PROJECTION_RETRY = 1800
+# Lineups for the championship game. Player names are published for the two finalists only;
+# until they are known, the feed carries just counts that show the rosters could be read.
+rosters = {}
+rosters_tried = float("-inf")
+ROSTER_TTL = 900
 
 def publish():
     """Serialize the latest feed with whatever past-week projections are known."""
@@ -38,11 +44,36 @@ def publish():
     data = dict(latest)
     data["history"] = [dict(row, projected=[projections.get(row["week"], {}).get(row[key]) for key in ("homeId","awayId")])
                        for row in latest.get("history", [])]
+    if rosters:
+        teams = finalists(latest.get("playoffs", []))
+        players = [player for rows in rosters.values() for player in rows]
+        data["final"] = {
+            "week": FINAL_WEEK, "teamIds": teams,
+            "lineups": {str(team): rosters[team] for team in teams if team in rosters},
+            "check": {"teams": len(rosters), "players": len(players),
+                      "projected": sum(player["projected"] is not None for player in players)}}
     cached = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
+
+def fill_rosters():
+    global rosters, rosters_tried
+    now = time.monotonic()
+    if latest.get("currentWeek", 0) < FIRST_PLAYOFF_WEEK or now - rosters_tried < ROSTER_TTL:
+        return
+    rosters_tried = now
+    try:
+        found = lineups(fetch_rosters(FINAL_WEEK), FINAL_WEEK)
+    except Exception:
+        print("ESPN rosters unavailable; will retry later", flush=True)
+        return
+    if found:
+        with projection_lock:
+            rosters = found
+            publish()
 
 def fill_projections():
     global projection_worker
     try:
+        fill_rosters()
         weeks = sorted({row["week"] for row in latest.get("history", [])} - set(projections))
         for week in weeks:
             now = time.monotonic()

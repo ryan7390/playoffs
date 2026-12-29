@@ -98,3 +98,71 @@ class HistoryTests(TestCase):
             self.assertEqual([row["projected"] for row in feed["history"]], [[110, 104.5], [None, None]])
             self.assertEqual(feed["season"], 2026)
             self.assertNotIn("projected", base["history"][0])
+
+
+def bracket(week, home, away, winner="UNDECIDED", tier="WINNERS_BRACKET"):
+    game = {"matchupPeriodId": week, "playoffTierType": tier, "winner": winner, "home": side(home, 100.5)}
+    if away is not None:
+        game["away"] = side(away, 90.25)
+    return game
+
+
+def rostered(team, *players):
+    return {"id": team, "owners": ["private-owner-id"], "roster": {"entries": [
+        {"lineupSlotId": slot, "playerPoolEntry": {"player": {
+            "fullName": name, "defaultPositionId": 3, "proTeamId": 4, "injuryStatus": "QUESTIONABLE", "stats": [
+                {"statSourceId": 1, "statSplitTypeId": 1, "scoringPeriodId": 17, "appliedTotal": 14.256},
+                {"statSourceId": 1, "statSplitTypeId": 1, "scoringPeriodId": 16, "appliedTotal": 99},
+                {"statSourceId": 0, "statSplitTypeId": 0, "seasonId": 2026, "appliedAverage": 12.5}]}}}
+        for slot, name in players]}}
+
+
+class PlayoffTests(TestCase):
+    def games(self, *schedule, current=16):
+        from scripts.sync_espn import playoff_games
+        return playoff_games({"status": {"currentMatchupPeriod": current}, "schedule": list(schedule)})
+
+    def test_bracket_skips_byes_and_consolation(self):
+        games = self.games(bracket(14, 5, 9, "HOME"), bracket(15, 12, None, "HOME"), bracket(15, 9, 11, "HOME"),
+                           bracket(16, 12, 2), bracket(16, 6, 1, tier="LOSERS_CONSOLATION_LADDER"))
+        self.assertEqual([(g["week"], g["homeId"], g["awayId"], g["winnerId"]) for g in games],
+                         [(15, 9, 11, 9), (16, 12, 2, None)])
+        self.assertEqual(games[1]["scores"], [100.5, 90.25])
+
+    def test_finalists_need_a_final_or_two_semifinal_winners(self):
+        from scripts.sync_espn import finalists
+        semis = [bracket(16, 12, 2, "AWAY"), bracket(16, 5, 9)]
+        self.assertEqual(finalists(self.games(*semis)), [])
+        semis[1]["winner"] = "HOME"
+        self.assertEqual(finalists(self.games(*semis)), [2, 5])
+        self.assertEqual(finalists(self.games(*semis, bracket(17, 5, 2), current=17)), [2, 5])
+
+    def test_only_finalist_names_are_published(self):
+        from scripts.sync_espn import lineups
+        found = lineups({"teams": [rostered(2, (4, "Finalist One")), rostered(5, (20, "Finalist Two")),
+                                   rostered(9, (4, "Private Player"))]}, 17)
+        self.assertEqual(found[2], [{"slot": "WR", "name": "Finalist One", "position": "WR", "nfl": "CIN",
+                                     "injury": "QUESTIONABLE", "projected": 14.26, "average": 12.5}])
+        semis = [bracket(16, 12, 2, "AWAY"), bracket(16, 5, 9)]
+        for decided in (False, True):
+            if decided:
+                semis[1]["winner"] = "HOME"
+            base = {"currentWeek": 16, "games": [], "history": [], "playoffs": self.games(*semis)}
+            with patch.multiple(server, latest=base, rosters=found, projections={}, cached=None):
+                server.publish()
+                feed = server.cached.decode()
+            self.assertEqual("Finalist One" in feed and "Finalist Two" in feed, decided)
+            self.assertNotIn("Private Player", feed)
+            self.assertNotIn("private-owner-id", feed)
+            self.assertIn('"check":{"teams":3,"players":3,"projected":3}', feed)
+
+    def test_roster_failure_leaves_the_feed_alone(self):
+        def broken(week):
+            raise RuntimeError("fixture outage")
+        base = {"currentWeek": 16, "games": [], "history": [], "playoffs": []}
+        with patch.multiple(server, latest=base, rosters={}, rosters_tried=float("-inf"), cached=None, fetch_rosters=broken):
+            server.publish()
+            before = server.cached
+            server.fill_rosters()
+            self.assertEqual(server.cached, before)
+            self.assertNotIn(b'"final"', before)
