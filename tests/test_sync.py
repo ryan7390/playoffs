@@ -169,9 +169,24 @@ class PlayoffTests(TestCase):
         def broken(week):
             raise RuntimeError("fixture outage")
         base = {"currentWeek": 16, "games": [], "history": [], "playoffs": []}
-        with patch.multiple(server, latest=base, rosters={}, rosters_tried=float("-inf"), cached=None, fetch_rosters=broken):
+        with patch.multiple(server, latest=base, rosters={}, rosters_tried=float("-inf"), cached=None, fetch_rosters=broken,
+                            pickups={}, fetch_available=lambda slot, week: broken(week)):
             server.publish()
             before = server.cached
             server.fill_rosters()
             self.assertEqual(server.cached, before)
             self.assertNotIn(b'"final"', before)
+
+    def test_available_lists_only_unowned_projected_players(self):
+        from scripts.sync_espn import available
+        def entry(name, status, points):
+            return {"status": status, "onTeamId": 4, "player": {"fullName": name, "defaultPositionId": 5, "proTeamId": 6,
+                    "ownership": {"percentOwned": 41.5}, "stats": [
+                        {"statSourceId": 1, "statSplitTypeId": 1, "scoringPeriodId": 17, "appliedTotal": points},
+                        {"statSourceId": 0, "statSplitTypeId": 1, "seasonId": 2026, "scoringPeriodId": 16, "appliedTotal": 7},
+                        {"statSourceId": 0, "statSplitTypeId": 1, "seasonId": 2025, "scoringPeriodId": 15, "appliedTotal": 30}]}}
+        rows = available({"players": [entry("Low", "FREEAGENT", 5), entry("Owned", "ONTEAM", 20), entry("High", "WAIVERS", 9),
+                                      entry("Idle", "FREEAGENT", 0)]}, 17)
+        self.assertEqual([row["name"] for row in rows], ["High", "Low"])
+        self.assertEqual(rows[0], {"name": "High", "position": "K", "nfl": "DAL", "injury": None, "projected": 9,
+                                   "average": None, "status": "WAIVERS", "owned": 41.5, "recent": [[16, 7]]})

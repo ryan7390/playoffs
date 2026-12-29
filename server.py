@@ -7,8 +7,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, fetch, fetch_rosters, fetch_week, finalists,
-                               lineups, sanitize, week_projections)
+from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, available, fetch, fetch_available, fetch_rosters,
+                               fetch_week, finalists, lineups, sanitize, week_projections)
 
 ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
@@ -37,6 +37,9 @@ PROJECTION_RETRY = 1800
 rosters = {}
 rosters_tried = float("-inf")
 ROSTER_TTL = 900
+# Best unowned players for the final, by lineup slot.
+pickups = {}
+PICKUP_SLOTS = {"D/ST": 16, "K": 17, "FLEX": 23}
 
 def publish():
     """Serialize the latest feed with whatever past-week projections are known."""
@@ -52,14 +55,25 @@ def publish():
             "lineups": {str(team): rosters[team] for team in teams if team in rosters},
             "check": {"teams": len(rosters), "players": len(players),
                       "projected": sum(player["projected"] is not None for player in players)}}
+    if pickups:
+        data["available"] = pickups
     cached = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
 
 def fill_rosters():
-    global rosters, rosters_tried
+    global rosters, rosters_tried, pickups
     now = time.monotonic()
     if latest.get("currentWeek", 0) < FIRST_PLAYOFF_WEEK or now - rosters_tried < ROSTER_TTL:
         return
     rosters_tried = now
+    for label, slot in PICKUP_SLOTS.items():
+        try:
+            best = available(fetch_available(slot, FINAL_WEEK), FINAL_WEEK)
+        except Exception:
+            print(f"ESPN available {label} list unavailable; will retry later", flush=True)
+            continue
+        with projection_lock:
+            pickups = {**pickups, label: best}
+            publish()
     try:
         found = lineups(fetch_rosters(FINAL_WEEK), FINAL_WEEK)
     except Exception:

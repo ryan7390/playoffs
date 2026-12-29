@@ -45,7 +45,14 @@ def fetch_rosters(week):
     """Every team's roster for one scoring period, with player projections for that week."""
     return request([("view","mRoster"),("view","mTeam"),("scoringPeriodId",week)])
 
-def request(params):
+def fetch_available(slot, week):
+    """Unowned players eligible for one lineup slot, most widely rostered first."""
+    chosen = {"players":{"filterStatus":{"value":["FREEAGENT","WAIVERS"]},"filterSlotIds":{"value":[slot]},
+                         "sortPercOwned":{"sortPriority":1,"sortAsc":False},"limit":60,"offset":0,
+                         "filterStatsForTopScoringPeriodIds":{"value":4,"additionalValue":[f"00{SEASON}",f"11{SEASON}{week}"]}}}
+    return request([("view","kona_player_info"),("scoringPeriodId",week)], {"X-Fantasy-Filter":json.dumps(chosen)})
+
+def request(params, extra=None):
     s2 = os.environ.get("ESPN_S2","").strip()
     swid = os.environ.get("SWID","").strip()
     if not s2 or not swid:
@@ -56,7 +63,7 @@ def request(params):
     req = Request(URL+"?"+query, headers={
         "Accept":"application/json", "User-Agent":"Mozilla/5.0",
         "X-Fantasy-Platform":"espn-fantasy-web", "X-Fantasy-Source":"kona",
-        "Cookie":f"espn_s2={s2}; SWID={swid}",
+        "Cookie":f"espn_s2={s2}; SWID={swid}", **(extra or {}),
     })
     try:
         with build_opener(NoRedirect()).open(req,timeout=45) as response:
@@ -161,6 +168,36 @@ def finalists(games):
     winners = {semifinal_winner(game) for game in games if game["week"] == FINAL_WEEK-1}
     return sorted(winners) if not final and len(winners) == 2 and None not in winners else []
 
+def player_fields(player, week):
+    projected = average = None
+    for stat in player.get("stats") or []:
+        if stat.get("statSourceId") == 1 and stat.get("scoringPeriodId") == week and stat.get("statSplitTypeId",1) == 1:
+            projected = number(stat.get("appliedTotal"))
+        elif stat.get("statSourceId") == 0 and stat.get("statSplitTypeId") == 0 and stat.get("seasonId") == SEASON:
+            average = number(stat.get("appliedAverage"))
+    injury = player.get("injuryStatus")
+    return {"name":player["fullName"].strip()[:60],"position":POSITIONS.get(player.get("defaultPositionId"),"?"),
+            "nfl":NFL_TEAMS.get(player.get("proTeamId")),"injury":injury if injury in INJURIES else None,
+            "projected":projected,"average":average}
+
+def available(data, week, limit=12):
+    """Allowlisted fields for the unowned players with the best projections for one week."""
+    rows = []
+    for entry in data.get("players",[]) if isinstance(data,dict) else []:
+        player = entry.get("player") or {}
+        name = player.get("fullName")
+        if entry.get("status") not in ("FREEAGENT","WAIVERS") or not isinstance(name,str) or not name.strip():
+            continue
+        row = player_fields(player, week)
+        if not row["projected"]:
+            continue
+        recent = {stat["scoringPeriodId"]:number(stat.get("appliedTotal")) for stat in player.get("stats") or []
+                  if stat.get("statSourceId") == 0 and stat.get("statSplitTypeId") == 1 and stat.get("seasonId") == SEASON
+                  and isinstance(stat.get("scoringPeriodId"),int) and 0 < stat["scoringPeriodId"] < week}
+        rows.append({**row, "status":entry["status"], "owned":number((player.get("ownership") or {}).get("percentOwned")),
+                     "recent":[[period, recent[period]] for period in sorted(recent)[-4:]]})
+    return sorted(rows, key=lambda row: -row["projected"])[:limit]
+
 def lineups(data, week):
     """Allowlisted lineup fields per team: slot, player, position, NFL team, injury, projection, average."""
     out = {}
@@ -173,17 +210,7 @@ def lineups(data, week):
             name = player.get("fullName")
             if not isinstance(name,str) or not name.strip():
                 continue
-            projected = average = None
-            for stat in player.get("stats") or []:
-                if stat.get("statSourceId") == 1 and stat.get("scoringPeriodId") == week and stat.get("statSplitTypeId",1) == 1:
-                    projected = number(stat.get("appliedTotal"))
-                elif stat.get("statSourceId") == 0 and stat.get("statSplitTypeId") == 0 and stat.get("seasonId") == SEASON:
-                    average = number(stat.get("appliedAverage"))
-            injury = player.get("injuryStatus")
-            rows.append({"slot":SLOTS.get(entry.get("lineupSlotId"),"?"),"name":name.strip()[:60],
-                         "position":POSITIONS.get(player.get("defaultPositionId"),"?"),
-                         "nfl":NFL_TEAMS.get(player.get("proTeamId")),"injury":injury if injury in INJURIES else None,
-                         "projected":projected,"average":average})
+            rows.append({"slot":SLOTS.get(entry.get("lineupSlotId"),"?"), **player_fields(player, week)})
         if rows:
             out[team["id"]] = rows
     return out
