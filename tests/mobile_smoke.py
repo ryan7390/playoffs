@@ -467,6 +467,7 @@ def check_championship(browser, site, artifacts=None):
                 nfl={"schedule": schedule, "ranks": {"QB": {"DET": 1}, "WR": {"MIA": 23, "NYG": 19, "DET": "x"}}},
                 available={"D/ST": [player("D/ST", "Bills D/ST", "D/ST", "BUF", 13, status="WAIVERS"),
                                     player("D/ST", "Chiefs D/ST", "D/ST", "KC", 14, status="FREEAGENT")],
+                           "QB": [player("QB", "Spare Passer", "QB", "DET", 14.5, status="FREEAGENT")],
                            "K": [player("K", "Low Kicker", "K", "TEN", 5, status="FREEAGENT")]})
     for width in (320, 412, 1280):
         page = browser.new_page(viewport={"width": width, "height": 900})
@@ -490,6 +491,8 @@ def check_championship(browser, site, artifacts=None):
         picks = page.locator('[data-part="pickups"]')
         expect(picks).to_contain_text("on waivers")
         expect(picks).to_contain_text("+2.0")
+        expect(picks.locator("h3")).to_have_text(["QB", "D/ST", "K"])
+        expect(picks.locator("li", has_text="Spare Passer")).to_contain_text("Upgrade: Moore Bears +3.5, Lyle’s Loud Team +4.5")
         expect(picks).not_to_contain_text("Chiefs D/ST")  # already kicked off
         expect(picks.locator("li", has_text="Low Kicker")).not_to_contain_text("Upgrade")
         assert page.evaluate("document.documentElement.scrollWidth") == width

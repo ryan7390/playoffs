@@ -775,7 +775,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .final-picks li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:8px 0;border-top:1px solid var(--edge)}
 .final-picks small {grid-column:1/-1}
 @media(max-width:350px) {.masthead {gap:6px} .header-actions {gap:4px} .header-actions .feed-pill {padding:4px 6px;font-size:10px} .header-actions button {padding-inline:8px}}
-@media(min-width:761px) {.final-lists {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 22px} .final-bench {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:761px) {.final-lists {display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 22px} .final-bench {grid-template-columns:repeat(2,minmax(0,1fr))}}
 .graphic-styles button {flex:1}
 .graphic-description {font-size:13px;margin:7px 0 0}
 @media(max-width:760px) {
@@ -3088,7 +3088,7 @@ function normalizeFinal(data) {
   const row = (Array.isArray(data.playoffs) ? data.playoffs : []).find(g => g?.week === final.week && ids.includes(g.homeId) && ids.includes(g.awayId));
   const pair = values => ids.map(id => row && Array.isArray(values) ? points(values[id === row.homeId ? 0 : 1]) : null);
   return {week:final.week, teams, lineups, game:{scores:pair(row?.scores), projected:pair(row?.projected), winner:ids.includes(row?.winnerId) ? teams[ids.indexOf(row.winnerId)] : null},
-    pickups:Object.fromEntries(['D/ST','K','FLEX'].map(slot => [slot, players(data.available?.[slot]).filter(p => p.projected !== null)]))};
+    pickups:Object.fromEntries(['QB','D/ST','K','FLEX'].map(slot => [slot, players(data.available?.[slot]).filter(p => p.projected !== null)]))};
 }
 
 // One answer to "how fresh is ESPN data?" for the header pill, cut line, scoreboard and share cards.
