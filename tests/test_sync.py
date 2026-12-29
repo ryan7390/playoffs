@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest import TestCase
@@ -209,3 +210,17 @@ class PlayoffTests(TestCase):
         self.assertEqual(nfl_schedule({"events": [event("CHI", "DET"), event("CHI", "???"), event("KC", "LAC", "TBD")]}), {
             "CHI": {"opponent": "DET", "home": True, "kickoff": "2027-01-03T18:00:00Z"},
             "DET": {"opponent": "CHI", "home": False, "kickoff": "2027-01-03T18:00:00Z"}})
+
+    def test_lineups_publish_even_when_every_other_source_fails(self):
+        def broken(*args):
+            raise RuntimeError("fixture outage")
+        final = bracket(17, 2, 5)
+        base = {"currentWeek": 17, "games": [], "history": [], "playoffs": self.games(final, current=17)}
+        roster = {"teams": [rostered(2, (4, "Finalist One")), rostered(5, (4, "Finalist Two"))]}
+        with patch.multiple(server, latest=base, rosters={}, rosters_tried=float("-inf"), cached=None, pickups={}, nfl={},
+                            fetch_rosters=lambda week: roster, fetch_available=broken, fetch_schedule=broken, fetch_ratings=broken):
+            server.fill_rosters()
+            feed = json.loads(server.cached)
+        self.assertEqual(sorted(feed["final"]["lineups"]), ["2", "5"])
+        self.assertNotIn("available", feed)
+        self.assertNotIn("nfl", feed)

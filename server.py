@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -64,40 +65,50 @@ def publish():
     cached = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
 
 def fill_rosters():
-    global rosters, rosters_tried, pickups, nfl
+    """Load the final's lineups first, then opponents, matchup ranks and pickups side by side."""
+    global rosters_tried
     now = time.monotonic()
     if latest.get("currentWeek", 0) < FIRST_PLAYOFF_WEEK or now - rosters_tried < ROSTER_TTL:
         return
     rosters_tried = now
-    for label, slot in PICKUP_SLOTS.items():
-        try:
-            best = available(fetch_available(slot, FINAL_WEEK), FINAL_WEEK)
-        except Exception:
-            print(f"ESPN available {label} list unavailable; will retry later", flush=True)
-            continue
-        with projection_lock:
-            pickups = {**pickups, label: best}
-            publish()
-    for label, load in (("schedule", lambda: nfl_schedule(fetch_schedule(FINAL_WEEK))),
-                        ("ranks", lambda: matchup_ranks(fetch_ratings(FINAL_WEEK)))):
+
+    def store(label, load, save):
+        started = time.monotonic()
         try:
             found = load()
         except Exception:
-            print(f"ESPN NFL {label} unavailable; will retry later", flush=True)
-            continue
+            print(f"ESPN {label} unavailable; will retry later", flush=True)
+            return
         if found:
             with projection_lock:
-                nfl = {**nfl, label: found}
+                save(found)
                 publish()
-    try:
-        found = lineups(fetch_rosters(FINAL_WEEK), FINAL_WEEK)
-    except Exception:
-        print("ESPN rosters unavailable; will retry later", flush=True)
-        return
-    if found:
-        with projection_lock:
-            rosters = found
-            publish()
+            print(f"ESPN {label} loaded in {time.monotonic() - started:.1f}s", flush=True)
+
+    def save_rosters(found):
+        global rosters
+        rosters = found
+
+    def save_nfl(key):
+        def save(found):
+            global nfl
+            nfl = {**nfl, key: found}
+        return save
+
+    def save_pickups(slot):
+        def save(found):
+            global pickups
+            pickups = {**pickups, slot: found}
+        return save
+
+    store("rosters", lambda: lineups(fetch_rosters(FINAL_WEEK), FINAL_WEEK), save_rosters)
+    jobs = [("NFL schedule", lambda: nfl_schedule(fetch_schedule(FINAL_WEEK)), save_nfl("schedule")),
+            ("matchup ranks", lambda: matchup_ranks(fetch_ratings(FINAL_WEEK)), save_nfl("ranks"))]
+    jobs += [(f"available {label}", lambda slot=slot: available(fetch_available(slot, FINAL_WEEK), FINAL_WEEK), save_pickups(label))
+             for label, slot in PICKUP_SLOTS.items()]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for job in jobs:
+            pool.submit(store, *job)
 
 def fill_projections():
     global projection_worker

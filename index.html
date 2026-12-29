@@ -3146,7 +3146,8 @@ async function fetchFeed() {
     if (!response.ok) throw Error('Feed unavailable');
     const next = normalizeFeed(await response.json());
     // A server that just started adds lineups and past projections to the same update moments later.
-    if (next.currentWeek >= 15 && !next.final && finalRetries < 6) { finalRetries++; setTimeout(syncFeed, 7000); }
+    const loading = !next.final || !Object.keys(next.nfl.ranks).length || !Object.keys(next.nfl.schedule).length || !Object.values(next.final.pickups).every(list => list.length);
+    if (next.currentWeek >= 15 && loading && finalRetries < 12) { finalRetries++; setTimeout(syncFeed, 5000); }
     if (Date.parse(next.updatedAt) === updated()) {
       Object.assign(feed, {history:next.history, nfl:next.nfl, final:next.final});
       renderFinal();
