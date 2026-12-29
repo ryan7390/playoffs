@@ -137,6 +137,15 @@ class PlayoffTests(TestCase):
         self.assertEqual(finalists(self.games(*semis)), [2, 5])
         self.assertEqual(finalists(self.games(*semis, bracket(17, 5, 2), current=17)), [2, 5])
 
+    def test_safe_leader_counts_as_a_finalist_before_espn_marks_it(self):
+        from scripts.sync_espn import finalists
+        def semi(home, away, scores, projected):
+            return {"week": 16, "homeId": home, "awayId": away, "winnerId": None, "scores": scores, "projected": projected}
+        safe = semi(5, 9, [91.24, 118.18], [91.24, 118.18])
+        self.assertEqual(finalists([safe, semi(12, 2, [104.34, 141.6], [111.39, 141.6])]), [2, 9])
+        self.assertEqual(finalists([safe, semi(12, 2, [104.34, 141.6], [120.0, 141.6])]), [])
+        self.assertEqual(finalists([safe, semi(12, 2, [None, None], [None, None])]), [])
+
     def test_only_finalist_names_are_published(self):
         from scripts.sync_espn import lineups
         found = lineups({"teams": [rostered(2, (4, "Finalist One")), rostered(5, (20, "Finalist Two")),

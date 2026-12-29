@@ -141,12 +141,24 @@ def playoff_games(data):
                      "projected":points("totalProjectedPointsLive","totalProjectedPoints",week == current and winner is None)})
     return sorted(rows, key=lambda row: (row["week"], row["homeId"]))
 
+SAFE_LEAD = 25  # points ahead of the opponent's projected total
+
+def semifinal_winner(game):
+    """ESPN's winner, else a leader whose score is safely past the opponent's projected total."""
+    if game["winnerId"] is not None:
+        return game["winnerId"]
+    for team, side, other in ((game["homeId"],0,1), (game["awayId"],1,0)):
+        score, projected = game["scores"][side], game["projected"][other]
+        if score is not None and projected is not None and score - projected >= SAFE_LEAD:
+            return team
+    return None
+
 def finalists(games):
     """The two teams in the final: ESPN's Week 17 matchup, else both semifinal winners. Otherwise empty."""
     final = [game for game in games if game["week"] == FINAL_WEEK]
     if len(final) == 1:
         return sorted([final[0]["homeId"], final[0]["awayId"]])
-    winners = {game["winnerId"] for game in games if game["week"] == FINAL_WEEK-1}
+    winners = {semifinal_winner(game) for game in games if game["week"] == FINAL_WEEK-1}
     return sorted(winners) if not final and len(winners) == 2 and None not in winners else []
 
 def lineups(data, week):
