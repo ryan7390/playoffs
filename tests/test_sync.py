@@ -173,7 +173,7 @@ class PlayoffTests(TestCase):
         base = {"currentWeek": 16, "games": [], "history": [], "playoffs": []}
         with patch.multiple(server, latest=base, rosters={}, rosters_tried=float("-inf"), cached=None, fetch_rosters=broken,
                             pickups={}, fetch_available=lambda slot, week: broken(week),
-                            nfl={}, fetch_schedule=broken, fetch_ratings=broken):
+                            nfl={}, fetch_schedule=broken, fetch_ratings=broken, fetch_forecast=broken):
             server.publish()
             before = server.cached
             server.fill_rosters()
@@ -218,9 +218,24 @@ class PlayoffTests(TestCase):
         base = {"currentWeek": 17, "games": [], "history": [], "playoffs": self.games(final, current=17)}
         roster = {"teams": [rostered(2, (4, "Finalist One")), rostered(5, (4, "Finalist Two"))]}
         with patch.multiple(server, latest=base, rosters={}, rosters_tried=float("-inf"), cached=None, pickups={}, nfl={},
-                            fetch_rosters=lambda week: roster, fetch_available=broken, fetch_schedule=broken, fetch_ratings=broken):
+                            fetch_rosters=lambda week: roster, fetch_available=broken, fetch_schedule=broken, fetch_ratings=broken, fetch_forecast=broken):
             server.fill_rosters()
             feed = json.loads(server.cached)
         self.assertEqual(sorted(feed["final"]["lineups"]), ["2", "5"])
         self.assertNotIn("available", feed)
         self.assertNotIn("nfl", feed)
+
+    def test_weather_covers_the_game_hours_and_skips_roofs(self):
+        from scripts.sync_espn import game_weather
+        schedule = {"CHI": {"opponent": "DET", "home": True, "kickoff": "2027-01-03T21:25:00Z"},
+                    "DET": {"opponent": "CHI", "home": False, "kickoff": "2027-01-03T21:25:00Z"},
+                    "ARI": {"opponent": "LV", "home": True, "kickoff": "2027-01-03T21:05:00Z"}}
+        hours = [f"2027-01-03T{hour}:00" for hour in range(20, 24)] + ["2027-01-04T00:00"]
+        forecast = {"hourly": {"time": hours, "temperature_2m": [99, 40, 38, 36, 99], "wind_speed_10m": [99, 10, 14, 12, 99],
+                               "wind_gusts_10m": [99, 20, 31.4, 22, 99], "precipitation_probability": [99, 5, 40, None, 99],
+                               "snowfall": [9, 0, 0, 0, 9]}}
+        self.assertEqual(game_weather(schedule, [forecast]), {
+            "ARI": {"roof": True}, "CHI": {"temp": 38, "wind": 12, "gust": 31, "rain": 40, "snow": False}})
+        self.assertEqual(game_weather(schedule, []), {"ARI": {"roof": True}})
+        forecast["hourly"]["time"] = hours[:3]  # the forecast ends before the game does
+        self.assertEqual(game_weather(schedule, [forecast]), {"ARI": {"roof": True}})

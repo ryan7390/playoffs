@@ -763,6 +763,7 @@ button[aria-pressed=true] {background:#244842;border-color:#6ed1ad;color:#e5fff3
 .final-table .final-slot {width:2.7rem;text-align:center;font:700 11px var(--mono)}
 .final-player b {display:block;line-height:1.25;overflow-wrap:anywhere}
 .final-player small {display:block;margin:2px 0 4px}
+.final-weather.is-rough {color:var(--amber);font-weight:700}
 .final-line {display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px}
 .final-points {font:800 15px/1.2 var(--number)}
 .final-points.is-ahead {color:var(--score)}
@@ -2102,6 +2103,17 @@ function opponentText(player) {
   return `${game.home ? 'vs' : '@'} ${esc(game.opponent)} · ${when}`;
 }
 
+// Three-hour forecast at the stadium. Amber marks weather that tends to hurt passing or kicking.
+function weatherText(player) {
+  const game = feed.nfl.schedule[player.nfl], sky = game && feed.nfl.weather[game.home ? player.nfl : game.opponent];
+  if (!sky) return '';
+  if (sky.roof) return '<span class="final-weather">Roof</span>';
+  const wind = sky.gust >= 25 && sky.gust > sky.wind ? `wind ${sky.wind}, gusts ${sky.gust}` : `wind ${sky.wind} mph`;
+  const wet = sky.rain >= 20 ? ` · ${sky.snow ? 'snow' : 'rain'} ${sky.rain}%` : '';
+  const rough = sky.wind >= 15 || sky.gust >= 30 || sky.rain >= 50 || sky.temp <= 20;
+  return `<span class="final-weather ${rough ? 'is-rough' : ''}">${sky.temp}° · ${wind}${wet}</span>`;
+}
+
 function injuryTag(player) {
   const tag = injuryTags[player.injury];
   return tag ? ` <span class="final-out">${tag}</span>` : '';
@@ -2120,7 +2132,7 @@ function renderFinal() {
     : started ? (projected[i] === null ? 'live' : `live · on pace for ${projected[i].toFixed(1)}`) : 'projected';
   $('final-week').textContent = `Week ${final.week} · ${winner !== null ? 'final' : started ? 'live' : 'ESPN projections'}`;
   const side = i => `<div class="${main[i] > main[1-i] ? 'is-ahead' : ''}">${names[i]}<b>${main[i].toFixed(1)}</b><small class="muted">${note(i)}</small></div>`;
-  const cell = (player, rival) => player ? `<td class="final-player"><b>${esc(player.name)}${injuryTag(player)}</b><small class="muted">${opponentText(player)}</small>
+  const cell = (player, rival) => player ? `<td class="final-player"><b>${esc(player.name)}${injuryTag(player)}</b><small class="muted">${opponentText(player)}<br>${weatherText(player)}</small>
     <span class="final-line"><span class="final-points ${player.projected > (rival?.projected ?? 0) ? 'is-ahead' : ''}">${player.projected?.toFixed(1) ?? '—'}</span>${fitChip(player)}</span></td>` : '<td class="final-player muted">Empty</td>';
   const rows = lineupOrder.flatMap(slot => {
     const pair = starters.map(list => list.filter(p => p.slot === slot).sort((a,b) => (b.projected ?? 0) - (a.projected ?? 0)));
@@ -2128,7 +2140,7 @@ function renderFinal() {
       `<tr>${cell(pair[0][k],pair[1][k])}<th scope="row" class="final-slot">${esc(slot)}</th>${cell(pair[1][k],pair[0][k])}</tr>`);
   });
   const item = (player, extra) => `<li><b>${esc(player.name)}${injuryTag(player)}</b><span class="final-line"><span class="final-points">${player.projected?.toFixed(1) ?? '—'}</span>${fitChip(player)}</span>
-    <small class="muted">${esc(player.position)} · ${opponentText(player)}${extra}</small></li>`;
+    <small class="muted">${esc(player.position)} · ${opponentText(player)}${extra.status ?? ''}<br>${weatherText(player)}${extra.gain ?? ''}</small></li>`;
   // What each pickup adds over the lowest-projected starter in that slot; shown only when it helps.
   const gain = (player, slot) => starters.map((list,i) => {
     const spots = list.filter(p => p.slot === slot).map(p => p.projected ?? 0), more = player.projected - Math.min(...spots);
@@ -2142,9 +2154,9 @@ function renderFinal() {
     <table class="final-table"><caption class="visually-hidden">Starting lineups, NFL opponents and ESPN projections</caption>
       <thead><tr><th scope="col">${names[0]}</th><th scope="col" class="final-slot">Slot</th><th scope="col">${names[1]}</th></tr></thead><tbody>${rows.join('')}</tbody></table>
     ${pickups.length ? part('pickups', 'Best available pickups', `<div class="final-lists">${pickups.map(([slot,list]) => `<div><h3>${esc(slot)}</h3><ul class="final-picks">${list.map(p => {
-      const more = gain(p,slot); return item(p, `${p.status === 'WAIVERS' ? ' · on waivers' : ''}${more ? `<br>Upgrade: ${more}` : ''}`); }).join('')}</ul></div>`).join('')}</div>`) : ''}
-    ${part('bench', 'Benches', `<div class="final-lists final-bench">${bench.map((list,i) => `<div><h3>${names[i]}</h3><ul class="final-picks">${list.map(p => item(p,'')).join('')}</ul></div>`).join('')}</div>`)}
-    <p class="muted"><small>${Object.keys(feed.nfl.ranks).length ? 'Matchup rank: how many points the opponent allows that position in our scoring. 1 is easiest, 32 is hardest. ' : ''}Projections by ESPN. Times are Central.</small></p>`;
+      const more = gain(p,slot); return item(p, {status:p.status === 'WAIVERS' ? ' · on waivers' : '', gain:more ? `<br>Upgrade: ${more}` : ''}); }).join('')}</ul></div>`).join('')}</div>`) : ''}
+    ${part('bench', 'Benches', `<div class="final-lists final-bench">${bench.map((list,i) => `<div><h3>${names[i]}</h3><ul class="final-picks">${list.map(p => item(p,{})).join('')}</ul></div>`).join('')}</div>`)}
+    <p class="muted"><small>${Object.keys(feed.nfl.ranks).length ? 'Matchup rank: how many points the opponent allows that position in our scoring. 1 is easiest, 32 is hardest. ' : ''}Projections by ESPN. Times are Central.${Object.keys(feed.nfl.weather).length ? ' Weather covers the three hours from kickoff, with wind in mph; amber can hurt passing and kicking. Forecasts by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.' : ''}</small></p>`;
 }
 
 function drawUI(change) {
@@ -3072,6 +3084,8 @@ function normalizeNfl(data) {
   const code = v => typeof v === 'string' && /^[A-Z]{2,3}$/.test(v), entries = v => Object.entries(v && typeof v === 'object' ? v : {});
   return {
     schedule:Object.fromEntries(entries(data?.schedule).filter(([team,g]) => code(team) && code(g?.opponent) && typeof g.home === 'boolean' && Number.isFinite(Date.parse(g.kickoff)))),
+    weather:Object.fromEntries(entries(data?.weather).filter(([team,w]) => code(team) && (w?.roof === true || Number.isFinite(w?.temp) && Number.isFinite(w?.wind)))
+      .map(([team,w]) => [team, w.roof === true ? {roof:true} : {temp:w.temp, wind:w.wind, gust:Number.isFinite(w.gust) ? w.gust : 0, rain:Number.isFinite(w.rain) ? w.rain : 0, snow:w.snow === true}])),
     ranks:Object.fromEntries(entries(data?.ranks).map(([position,ranks]) => [position, Object.fromEntries(entries(ranks)
       .filter(([team,rank]) => code(team) && Number.isInteger(rank) && rank >= 1 && rank <= 32))])),
   };
@@ -3146,7 +3160,7 @@ async function fetchFeed() {
     if (!response.ok) throw Error('Feed unavailable');
     const next = normalizeFeed(await response.json());
     // A server that just started adds lineups and past projections to the same update moments later.
-    const loading = !next.final || !Object.keys(next.nfl.ranks).length || !Object.keys(next.nfl.schedule).length || !Object.values(next.final.pickups).every(list => list.length);
+    const loading = !next.final || !Object.keys(next.nfl.ranks).length || !Object.keys(next.nfl.schedule).length || !Object.keys(next.nfl.weather).length || !Object.values(next.final.pickups).every(list => list.length);
     if (next.currentWeek >= 15 && loading && finalRetries < 12) { finalRetries++; setTimeout(syncFeed, 5000); }
     if (Date.parse(next.updatedAt) === updated()) {
       Object.assign(feed, {history:next.history, nfl:next.nfl, final:next.final});

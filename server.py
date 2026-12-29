@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
-from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, available, fetch, fetch_available, fetch_ratings,
-                               fetch_rosters, fetch_schedule, fetch_week, finalists, lineups, matchup_ranks, nfl_schedule, sanitize, week_projections)
+from scripts.sync_espn import (FINAL_WEEK, FIRST_PLAYOFF_WEEK, available, fetch, fetch_available, fetch_forecast, fetch_ratings,
+                               fetch_rosters, fetch_schedule, fetch_week, finalists, game_weather, lineups, matchup_ranks, nfl_schedule, sanitize, week_projections)
 
 ROOT = Path(__file__).resolve().parent
 INDEX = (ROOT / "index.html").read_bytes()
@@ -109,6 +109,9 @@ def fill_rosters():
     with ThreadPoolExecutor(max_workers=3) as pool:
         for job in jobs:
             pool.submit(store, *job)
+    schedule = nfl.get("schedule")
+    if schedule:
+        store("game forecasts", lambda: game_weather(schedule, fetch_forecast(schedule)), save_nfl("weather"))
 
 def fill_projections():
     global projection_worker

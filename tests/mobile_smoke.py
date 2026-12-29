@@ -464,7 +464,9 @@ def check_championship(browser, site, artifacts=None):
     page.close()
     feed = dict(currentWeek=16, updatedAt=now.isoformat(), season=2026, leagueId=1358009922, history=[],
                 games=games, final={"week": 17, "teamIds": [2, 9], "lineups": lineups}, playoffs=[],
-                nfl={"schedule": schedule, "ranks": {"QB": {"DET": 1}, "WR": {"MIA": 23, "NYG": 19, "DET": "x"}}},
+                nfl={"schedule": schedule, "weather": {
+                    "CHI": {"temp": 28, "wind": 17, "gust": 34, "rain": 60, "snow": True}, "LV": {"roof": True},
+                    "TEN": {"temp": 51, "wind": 6, "gust": 12, "rain": 10, "snow": False}, "DAL": {"temp": "x", "wind": 3}}, "ranks": {"QB": {"DET": 1}, "WR": {"MIA": 23, "NYG": 19, "DET": "x"}}},
                 available={"D/ST": [player("D/ST", "Bills D/ST", "D/ST", "BUF", 13, status="WAIVERS"),
                                     player("D/ST", "Chiefs D/ST", "D/ST", "KC", 14, status="FREEAGENT")],
                            "QB": [player("QB", "Spare Passer", "QB", "DET", 14.5, status="FREEAGENT")],
@@ -493,6 +495,10 @@ def check_championship(browser, site, artifacts=None):
         first = page.locator(".final-table tbody tr").first
         expect(first).to_contain_text("vs DET")
         expect(first.locator(".fit-easy")).to_have_count(2)
+        expect(first.locator(".final-weather.is-rough").first).to_have_text("28° · wind 17, gusts 34 · snow 60%")
+        expect(page.locator(".final-table tbody tr").nth(1).locator(".final-weather").first).to_have_text("Roof")
+        expect(page.locator(".final-table tbody tr").nth(2).locator(".final-weather:not(.is-rough)").first).to_have_text("51° · wind 6 mph")
+        assert page.locator(".final-table .final-weather").count() == 12  # a malformed forecast is left out
         # Names are escaped, injuries are tagged, and a rank that isn't a number shows no chip.
         expect(panel).to_contain_text("<b>Bold</b> Name Q")
         assert page.locator(".final-table .fit").count() == 6
